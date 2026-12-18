@@ -31,7 +31,7 @@ function App() {
     return ()=>controller.abort();
   },[attempt]);
   useEffect(()=>{ fetch(`${api}/api/auth/me`).then(r=>r.json()).then(d=>{setUser(d.user);if(d.user) loadChats();}).catch(()=>{}); },[]);
-  async function loadChats(){try{const r=await fetch(`${api}/api/chats`);if(r.ok)setSavedChats((await r.json()).chats||[]);}catch{}}
+  async function loadChats(){try{const r=await fetch(`${api}/api/chats`);if(r.ok)setSavedChats((await r.json()).chats||[]);else if(r.status===401){setUser(null);setSavedChats([]);}}catch{}}
   async function submitAuth(e){e.preventDefault();setAuthMessage('');try{const r=await fetch(`${api}/api/auth/${authMode}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:authEmail,password:authPassword})});const d=await r.json();if(!r.ok)throw Error(d.error||'No se pudo completar.');setUser(d.user);setAuthOpen(false);setAuthPassword('');setScreen('chat');await loadChats();}catch(e){setAuthMessage(e.message);}}
   async function signOut(){await fetch(`${api}/api/auth/logout`,{method:'POST'});setUser(null);setSavedChats([]);setChatId(null);setTurns([]);}
   async function openSavedChat(id){const r=await fetch(`${api}/api/chats/${id}`);if(!r.ok)return;const d=await r.json();setChatId(id);setTurns([]);for(let i=0;i<d.messages.length;){const q=d.messages[i++];if(q.role!=='user')continue;const group=[];while(i<d.messages.length&&d.messages[i].role==='assistant'){const m=d.messages[i++];group.push({modelId:m.model_id,status:'ok',source:m.source,text:m.content});}setTurns(t=>[...t,{id:crypto.randomUUID(),question:q.content,results:group}]);}setScreen('chat');}
@@ -46,7 +46,7 @@ function App() {
     if(active.current) active.current.abort();
     const controller=new AbortController();active.current=controller;setBusy(true);setError('');lastQuestion.current=q;if(!forceNew) lastMode.current=requestMode;
     let activeChatId=chatId;
-    if(user&&!forceNew){try{if(!activeChatId){const cr=await fetch(`${api}/api/chats`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:q.slice(0,80)})});if(cr.ok){activeChatId=(await cr.json()).chat.id;setChatId(activeChatId);}}if(activeChatId)await fetch(`${api}/api/chats/${activeChatId}/messages`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'user',content:q})});}catch{}}
+    if(user&&!forceNew){try{if(!activeChatId){const cr=await fetch(`${api}/api/chats`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:q.slice(0,80)})});const cd=await cr.json();if(!cr.ok)throw Error(cd.error||'No se pudo crear el chat.');activeChatId=cd.chat.id;setChatId(activeChatId);await loadChats();}const mr=await fetch(`${api}/api/chats/${activeChatId}/messages`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'user',content:q})});if(!mr.ok)throw Error('No se guardó tu pregunta en el historial.');}catch(e){setError(`No se pudo guardar el chat: ${e.message}`);}}
     const turnId=targetTurnId || crypto.randomUUID();
     if(targetTurnId) setTurns(items=>items.map(t=>t.id===turnId?{...t,results:t.results.map(x=>ids.includes(x.modelId)?{...x,status:'loading',text:undefined}:x)}:t));
     else setTurns(items=>[...items,{id:turnId,question:q,results:ids.map(id=>({modelId:id,status:'loading'}))}]);
@@ -59,7 +59,7 @@ function App() {
         if(!line.trim() || active.current!==controller) return;
         const result=JSON.parse(line);
         setTurns(items=>items.map(t=>t.id===turnId?{...t,results:t.results.map(x=>x.modelId===result.modelId?result:x)}:t));
-        if(user&&activeChatId&&result.text) fetch(`${api}/api/chats/${activeChatId}/messages`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'assistant',modelId:result.modelId,content:result.text,source:result.source})}).then(()=>loadChats()).catch(()=>{});
+        if(user&&activeChatId&&result.text) fetch(`${api}/api/chats/${activeChatId}/messages`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'assistant',modelId:result.modelId,content:result.text,source:result.source})}).then(async r=>{if(!r.ok)setError('La respuesta apareció, pero no se pudo guardar en el historial.');await loadChats();}).catch(()=>setError('La respuesta apareció, pero falló el guardado del historial.'));
       }
       while(true) {
         const {value,done}=await reader.read();
@@ -87,7 +87,7 @@ function App() {
       <aside className="rail" aria-label="Acciones">
         <button className="railactive" title="Consultas" aria-label="Consultas"><ChatIcon/></button>
         <button title="Nuevo chat" aria-label="Nuevo chat" onClick={reset}><PlusIcon/></button>
-        {user&&<nav className="saved-chat-list">{savedChats.map(c=><button key={c.id} title={c.title} onClick={()=>openSavedChat(c.id)}>{c.title.slice(0,24)}</button>)}</nav>}
+        {user&&<nav className="saved-chat-list"><strong>HISTORIAL</strong>{savedChats.length===0&&<small>Tus chats guardados aparecerán aquí.</small>}{savedChats.map(c=><button key={c.id} title={c.title} onClick={()=>openSavedChat(c.id)}>{c.title.slice(0,80)}</button>)}</nav>}
       </aside>
       <main className="shell">
         <div className="intro">
