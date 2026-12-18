@@ -97,3 +97,20 @@ footer { color: var(--muted); font-size: .83rem; margin-top: 24px }
 @media (max-width: 950px) {
   .results { max-height: 65vh; overflow-y: auto; overscroll-behavior: contain; }
 }
+/* Fija el lienzo al viewport; solo el panel de resultados desplaza el historial. */
+html, body, #root { height: 100%; }
+body { overflow: hidden; }
+.app { height: 100dvh; min-height: 0; overflow: hidden; }
+.workspace { height: calc(100dvh - 74px); min-height: 0; overflow: hidden; }
+.shell { height: 100%; min-height: 0; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.intro { min-height: 0; }
+.layout { min-height: 0; height: 100%; }
+.results { height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.conversation { min-height: 0; }
+@media (max-width: 950px) {
+  .workspace { height: calc(100dvh - 60px); }
+  .shell { overflow-y: auto; display: block; }
+  .layout { height: auto; }
+  .results { height: 62dvh; max-height: 62dvh; }
+  body { overflow: hidden; }
+}
