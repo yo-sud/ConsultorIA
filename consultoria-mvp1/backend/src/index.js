@@ -56,12 +56,15 @@ async function callModel(model, question, extra='') {
   const groq = model.provider === 'groq';
   const url = groq ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://openrouter.ai/api/v1/chat/completions';
   const token = groq ? process.env.GROQ_API_KEY : process.env.OPENROUTER_API_KEY;
-  const modelName = groq ? (process.env.GROQ_MODEL || 'llama-3.3-70b-versatile') : (process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free');
+  const modelName = groq ? (process.env.GROQ_MODEL || 'openai/gpt-oss-120b') : (process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Number(process.env.REQUEST_TIMEOUT_MS || 30000));
   try {
     const response = await fetch(url, { method:'POST', signal:controller.signal, headers:{'Authorization':`Bearer ${token}`,'Content-Type':'application/json', ...(groq ? {} : {'HTTP-Referer':process.env.SITE_URL || 'https://consultoria.example','X-Title':'ConsultorIA'})}, body:JSON.stringify({model:modelName,messages:[...(extra ? [{role:'system',content:`Usa esta respuesta previa solo como referencia y redacta una respuesta útil, corregida y autónoma.\n\nReferencia:\n${extra}`}]:[]),{role:'user',content:question}],temperature:0.7}) });
-    if (!response.ok) throw new Error(`Proveedor respondió ${response.status}`);
+    if (!response.ok) {
+      const detail=(await response.text()).slice(0,600);
+      throw new Error(`HTTP ${response.status}: ${detail}`);
+    }
     const data=await response.json();
     const text=data.choices?.[0]?.message?.content?.trim();
     if (!text) throw new Error('Respuesta vacía');
@@ -76,6 +79,7 @@ async function resolveModel(model, question, mode, forceNew) {
     await cachePut(question,model.id,mode,text,'fresh');
     return {modelId:model.id,status:'ok',source:'fresh',text,cachedAt:null};
   } catch (err) {
+    console.error('[AI_PROVIDER_ERROR]', JSON.stringify({provider:model.provider,model:model.id,modelName:model.provider==='groq'?(process.env.GROQ_MODEL||'openai/gpt-oss-120b'):(process.env.OPENROUTER_MODEL||'meta-llama/llama-3.3-70b-instruct:free'),message:err.message}));
     if (!cached) return {modelId:model.id,status:'error',source:null,text:'Este modelo no está disponible y no hay una respuesta guardada para esta pregunta.',error:err.message};
     const alternate=models.find(m=>m.id!==model.id);
     if (alternate) {
@@ -105,7 +109,7 @@ app.post(['/api/ask','/api/ask/stream'], async (req,res)=>{
       await Promise.all(modelIds.map(async id=>{
         let result;
         try { result=await resolveModel(models.find(m=>m.id===id),question,effectiveMode,Boolean(forceNew)); }
-        catch { result={modelId:id,status:'error',text:'No se pudo completar esta consulta.'}; }
+        catch (err) { console.error('[AI_REQUEST_ERROR]', JSON.stringify({model:id,message:err.message})); result={modelId:id,status:'error',text:'No se pudo completar esta consulta.'}; }
         if (!res.destroyed) res.write(JSON.stringify(result)+'\n');
       }));
       return res.end();
