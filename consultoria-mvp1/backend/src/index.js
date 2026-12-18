@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import pg from 'pg';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomUUID, randomBytes, scryptSync, timingSafeEqual, createHmac } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const app = express();
@@ -26,8 +26,112 @@ async function initDb() {
   CREATE TABLE IF NOT EXISTS visitor_usage (
     visitor_id TEXT PRIMARY KEY, window_start TIMESTAMPTZ NOT NULL,
     request_count INT NOT NULL DEFAULT 0, updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), email TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS chats (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL DEFAULT 'Nuevo chat', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS messages (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), chat_id UUID NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    role TEXT NOT NULL, model_id TEXT, content TEXT NOT NULL, source TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
   );`);
 }
+
+const authSecret = process.env.AUTH_SECRET;
+function sessionToken(userId) {
+  const payload = Buffer.from(JSON.stringify({ sub: userId, exp: Date.now() + 7 * 86400000 })).toString('base64url');
+  return payload + '.' + createHmac('sha256', authSecret).update(payload).digest('base64url');
+}
+function currentUserId(req) {
+  if (!authSecret) return null;
+  const token = (req.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith('consultoria_session='))?.slice('consultoria_session='.length);
+  if (!token) return null;
+  const [payload, signature] = token.split('.');
+  if (!payload || !signature) return null;
+  const expected = createHmac('sha256', authSecret).update(payload).digest();
+  const actual = Buffer.from(signature, 'base64url');
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
+  try { const data = JSON.parse(Buffer.from(payload, 'base64url').toString()); return data.exp > Date.now() ? data.sub : null; } catch { return null; }
+}
+function hashPassword(password, salt = randomBytes(16).toString('hex')) {
+  return salt + ':' + scryptSync(password, salt, 64).toString('hex');
+}
+function passwordMatches(password, stored) {
+  const [salt, hash] = stored.split(':');
+  if (!salt || !hash) return false;
+  const actual = scryptSync(password, salt, 64), expected = Buffer.from(hash, 'hex');
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+function requireUser(req, res, next) {
+  const id = currentUserId(req);
+  if (!id) return res.status(401).json({ error: 'Inicia sesión para acceder al historial.' });
+  req.userId = id;
+  next();
+}
+function setSession(res, id) {
+  res.setHeader('Set-Cookie', 'consultoria_session=' + sessionToken(id) + '; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800');
+}
+
+app.post('/api/auth/register', async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+  if (!authSecret) return res.status(503).json({ error: 'Falta configurar AUTH_SECRET en Render.' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 10) return res.status(400).json({ error: 'Usa un correo válido y una contraseña de al menos 10 caracteres.' });
+  try {
+    const result = await pool.query('INSERT INTO users(email,password_hash) VALUES($1,$2) RETURNING id,email', [email, hashPassword(password)]);
+    setSession(res, result.rows[0].id);
+    res.status(201).json({ user: result.rows[0] });
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'Ese correo ya tiene una cuenta.' });
+    console.error('[AUTH_REGISTER_ERROR]', err.message);
+    res.status(500).json({ error: 'No se pudo crear la cuenta.' });
+  }
+});
+app.post('/api/auth/login', async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase(), password = String(req.body?.password || '');
+  const result = await pool.query('SELECT id,email,password_hash FROM users WHERE email=$1', [email]);
+  if (!result.rowCount || !passwordMatches(password, result.rows[0].password_hash)) return res.status(401).json({ error: 'Correo o contraseña incorrectos.' });
+  setSession(res, result.rows[0].id);
+  res.json({ user: { id: result.rows[0].id, email: result.rows[0].email } });
+});
+app.post('/api/auth/logout', (_req, res) => {
+  res.setHeader('Set-Cookie', 'consultoria_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0');
+  res.json({ ok: true });
+});
+app.get('/api/auth/me', async (req, res) => {
+  const id = currentUserId(req);
+  if (!id) return res.json({ user: null });
+  const result = await pool.query('SELECT id,email FROM users WHERE id=$1', [id]);
+  res.json({ user: result.rows[0] || null });
+});
+app.get('/api/chats', requireUser, async (req, res) => {
+  const result = await pool.query('SELECT id,title,created_at,updated_at FROM chats WHERE user_id=$1 ORDER BY updated_at DESC', [req.userId]);
+  res.json({ chats: result.rows });
+});
+app.post('/api/chats', requireUser, async (req, res) => {
+  const title = String(req.body?.title || 'Nuevo chat').slice(0, 120);
+  const result = await pool.query('INSERT INTO chats(user_id,title) VALUES($1,$2) RETURNING id,title', [req.userId, title]);
+  res.status(201).json({ chat: result.rows[0] });
+});
+app.get('/api/chats/:id', requireUser, async (req, res) => {
+  const chat = await pool.query('SELECT id,title FROM chats WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
+  if (!chat.rowCount) return res.status(404).json({ error: 'Chat no encontrado.' });
+  const messages = await pool.query('SELECT role,model_id,content,source,created_at FROM messages WHERE chat_id=$1 ORDER BY created_at', [req.params.id]);
+  res.json({ chat: chat.rows[0], messages: messages.rows });
+});
+app.post('/api/chats/:id/messages', requireUser, async (req, res) => {
+  const { role, modelId, content, source } = req.body || {};
+  if (!['user', 'assistant'].includes(role) || typeof content !== 'string' || content.length > 30000) return res.status(400).json({ error: 'Mensaje no válido.' });
+  const chat = await pool.query('SELECT id FROM chats WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
+  if (!chat.rowCount) return res.status(404).json({ error: 'Chat no encontrado.' });
+  await pool.query('INSERT INTO messages(chat_id,role,model_id,content,source) VALUES($1,$2,$3,$4,$5)', [req.params.id, role, modelId || null, content, source || null]);
+  await pool.query('UPDATE chats SET updated_at=now() WHERE id=$1', [req.params.id]);
+  res.status(201).json({ ok: true });
+});
 function normalize(q) { return q.trim().toLowerCase().replace(/\s+/g, ' ').replace(/[?!.]+$/g, ''); }
 function key(q, model, mode) { return createHash('sha256').update(`${normalize(q)}|${model}|${mode}`).digest('hex'); }
 async function cacheGet(q, model, mode) {

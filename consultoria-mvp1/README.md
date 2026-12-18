@@ -18,9 +18,10 @@ package.json
 4. Define Build Command como `npm install --prefix backend && npm install --prefix frontend && npm run build --prefix frontend`.
 5. Define Start Command como `npm start --prefix backend`.
 6. Conserva las variables existentes de Neon, Groq y OpenRouter en Environment. No hace falta configurar VITE_API_URL para esta versión.
-7. Guarda y vuelve a desplegar desde el código actualizado.
-8. Abre la URL principal de Render. La interfaz debe aparecer allí. Comprueba también `/health` y `/api/models`.
-9. Prueba una consulta individual y otra paralela.
+7. Añade `AUTH_SECRET` en Environment con un valor aleatorio largo. Este valor firma las sesiones de inicio de sesión.
+8. Guarda y vuelve a desplegar desde el código actualizado.
+9. Abre la URL principal de Render. La interfaz debe aparecer allí. Comprueba también `/health` y `/api/models`.
+10. Crea una cuenta desde el botón de la interfaz, consulta un modelo y verifica que el chat aparezca en la lista lateral.
 
 Vercel ya no es necesario para esta publicación. Mantén el despliegue anterior hasta comprobar que Render funciona.
 
