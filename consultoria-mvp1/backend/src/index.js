@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import pg from 'pg';
 import { createHash, randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
@@ -113,4 +114,7 @@ app.post(['/api/ask','/api/ask/stream'], async (req,res)=>{
     res.json({requestId:randomUUID(),results});
   } catch (err) { console.error(err); if(res.headersSent) return res.end(); res.status(500).json({error:'No se pudo completar la consulta. Intenta más tarde.'}); }
 });
+const frontendDirectory = fileURLToPath(new URL('../../frontend/dist/', import.meta.url));
+app.use(express.static(frontendDirectory));
+
 initDb().then(()=>app.listen(port,()=>console.log(`API lista en :${port}`))).catch(err=>{console.error('No se pudo conectar a PostgreSQL',err);process.exit(1)});

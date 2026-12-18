@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
 
-const api = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:3001' : '')).replace(/\/$/,'');
+const api = import.meta.env.DEV ? (import.meta.env.VITE_API_URL || 'http://localhost:3001').replace(/\/$/,'') : '';
 const labels = {fresh:'Respuesta nueva',cache_hit:'Desde caché',cache_fallback:'Salvavidas desde caché',cache_generated_fallback:'Generada desde caché'};
 function visitorId() {
   let id=localStorage.getItem('visitor_id');
@@ -20,7 +20,6 @@ function App() {
   useEffect(()=>{
     const controller=new AbortController();
     setConnection('loading');setError('');
-    if(!api) {setConnection('config');return ()=>controller.abort();}
     fetch(`${api}/api/models`,{signal:controller.signal}).then(r=>{
       if(!r.ok) throw Error();return r.json();
     }).then(d=>{
@@ -95,7 +94,7 @@ function App() {
               <div className="fieldgroup"><span className="field">Modelos disponibles</span>
                 <div className="chips">{models.map(m=><button type="button" key={m.id} aria-pressed={selected.includes(m.id)} className={selected.includes(m.id)?'chip selected':'chip'} onClick={()=>toggle(m.id)}><span className="dot"/>{m.name}{selected.includes(m.id)?' ✓':''}</button>)}</div>
                 {connection!=='ready' && <div className="connection" role="status">
-                  {connection==='loading'?'Buscando modelos…':connection==='config'?'Falta configurar VITE_API_URL en la publicación de la interfaz.':connection==='empty'?'La API respondió, pero no tiene modelos habilitados.':'No se pudo conectar con la API. Revisa la dirección del backend publicado.'}
+                  {connection==='loading'?'Buscando modelos…':connection==='empty'?'La API respondió, pero no tiene modelos habilitados.':'No se pudo conectar con la API. Revisa la dirección del backend publicado.'}
                   {connection!=='loading' && <button type="button" onClick={()=>setAttempt(x=>x+1)}>Volver a intentar</button>}
                 </div>}
               </div>
