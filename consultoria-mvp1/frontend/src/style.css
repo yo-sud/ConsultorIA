@@ -73,3 +73,13 @@ footer { color: var(--muted); font-size: .83rem; margin-top: 24px }
 @media (max-width: 950px) { .layout { grid-template-columns: 1fr } .results { min-height: 250px } .empty { min-height: 180px } }
 @media (max-width: 600px) { .topbar { min-height: 60px; padding: 0 16px } .toplabel, .rail { display: none } .shell { padding: 22px 14px } .intro { align-items: flex-start; flex-direction: column } .panel, .results { padding: 18px; border-radius: 15px } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none } }
+.conversation { display: grid; gap: 22px; margin-top: 18px; }
+.turn { min-width: 0; border-bottom: 1px solid var(--line); padding-bottom: 22px; }
+.turn:last-child { border-bottom: 0; padding-bottom: 0; }
+.turnquestion { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0 14px; overflow-wrap: anywhere; }
+.turnquestion p { color: #282638; font-weight: 600; margin-top: 2px; white-space: pre-wrap; }
+.turnquestion small { color: var(--muted); font-size: .77rem; }
+.userbadge { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #e7f5f1; color: #00745d; font-size: .7rem; font-weight: 750; }
+.turn .grid { margin-top: 0; }
+.turn .card { min-width: 0; }
+.turn .answer { max-height: 340px; overflow: auto; padding-right: 5px; scrollbar-color: #c8b4eb transparent; }

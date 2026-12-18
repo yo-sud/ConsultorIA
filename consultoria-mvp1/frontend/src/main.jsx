@@ -14,7 +14,7 @@ function ChatIcon(){return <svg viewBox="0 0 24 24" fill="none" stroke="currentC
 function PlusIcon(){return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 5v14M5 12h14" strokeLinecap="round"/></svg>}
 function App() {
   const [models,setModels]=useState([]), [selected,setSelected]=useState([]), [mode,setMode]=useState('single');
-  const [question,setQuestion]=useState(''), [cards,setCards]=useState([]), [error,setError]=useState(''), [busy,setBusy]=useState(false);
+  const [question,setQuestion]=useState(''), [turns,setTurns]=useState([]), [error,setError]=useState(''), [busy,setBusy]=useState(false);
   const [connection,setConnection]=useState('loading'), [attempt,setAttempt]=useState(0);
   const active=useRef(null), lastQuestion=useRef(''), lastMode=useRef('single');
   useEffect(()=>{
@@ -35,12 +35,13 @@ function App() {
     else setSelected(models.slice(0,Math.max(2,selected.length)).map(m=>m.id));
   }
   function toggle(id) { setSelected(s=>mode==='single'?[id]:s.includes(id)?s.filter(x=>x!==id):[...s,id]); }
-  async function ask(ids=selected, q=question, forceNew=false, requestMode=mode) {
+  async function ask(ids=selected, q=question, forceNew=false, requestMode=mode, targetTurnId=null) {
     if (!q.trim() || (requestMode==='parallel' && ids.length<2) || !ids.length) {setError('Escribe una pregunta y selecciona los modelos necesarios.');return;}
     if(active.current) active.current.abort();
     const controller=new AbortController();active.current=controller;setBusy(true);setError('');lastQuestion.current=q;if(!forceNew) lastMode.current=requestMode;
-    if(forceNew) setCards(c=>c.map(x=>ids.includes(x.modelId)?{...x,status:'loading'}:x));
-    else setCards(ids.map(id=>({modelId:id,status:'loading'})));
+    const turnId=targetTurnId || crypto.randomUUID();
+    if(targetTurnId) setTurns(items=>items.map(t=>t.id===turnId?{...t,results:t.results.map(x=>ids.includes(x.modelId)?{...x,status:'loading',text:undefined}:x)}:t));
+    else setTurns(items=>[...items,{id:turnId,question:q,results:ids.map(id=>({modelId:id,status:'loading'}))}]);
     try {
       const response=await fetch(`${api}/api/ask/stream`,{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({visitorId:visitorId(),question:q,mode:requestMode,modelIds:ids,forceNew,cacheMode:lastMode.current})});
       if(!response.ok) { const data=await response.json(); throw Error(data.error || 'Error de consulta.'); }
@@ -49,7 +50,7 @@ function App() {
       function apply(line) {
         if(!line.trim() || active.current!==controller) return;
         const result=JSON.parse(line);
-        setCards(c=>c.map(x=>x.modelId===result.modelId?result:x));
+        setTurns(items=>items.map(t=>t.id===turnId?{...t,results:t.results.map(x=>x.modelId===result.modelId?result:x)}:t));
       }
       while(true) {
         const {value,done}=await reader.read();
@@ -60,13 +61,13 @@ function App() {
       }
     } catch(e) {
       if(active.current!==controller) return;
-      if(e.name==='AbortError') setCards(c=>c.map(x=>x.status==='loading'?{...x,status:'stopped'}:x));
-      else {setError(e.message || 'No se pudo conectar.');setCards(c=>c.map(x=>x.status==='loading'?{...x,status:'error',text:'Consulta fallida.'}:x));}
+      if(e.name==='AbortError') setTurns(items=>items.map(t=>t.id===turnId?{...t,results:t.results.map(x=>x.status==='loading'?{...x,status:'stopped'}:x)}:t));
+      else {setError(e.message || 'No se pudo conectar.');setTurns(items=>items.map(t=>t.id===turnId?{...t,results:t.results.map(x=>x.status==='loading'?{...x,status:'error',text:'Consulta fallida.'}:x)}:t));}
     } finally { if(active.current===controller){active.current=null;setBusy(false);} }
   }
   function stop(){active.current?.abort();}
-  function reset(){ if(active.current){active.current.abort();active.current=null;}setBusy(false);setQuestion('');setCards([]);setError('');lastQuestion.current=''; }
-  function retry(id){ const ids=[id]; ask(ids,lastQuestion.current,true,'single'); }
+  function reset(){ if(active.current){active.current.abort();active.current=null;}setBusy(false);setQuestion('');setTurns([]);setError('');lastQuestion.current=''; }
+  function retry(turnId,id,q){ ask([id],q,true,'single',turnId); }
   return <div className="app">
     <header className="topbar">
       <div className="brand"><span className="brandmark" aria-hidden="true"><BotIcon/></span><span>ConsultorIA</span></div>
@@ -104,13 +105,16 @@ function App() {
           </section>
           <section className="results">
             <div className="resulttitle"><span className="botbadge"><BotIcon/></span><div><h2>Respuestas</h2><p>Resultados por modelo</p></div></div>
-            {cards.length===0 ? <div className="empty"><div className="emptyicon"><ChatIcon/></div><strong>Tu conversación empieza aquí</strong><p>Las respuestas aparecerán cuando envíes una pregunta.</p></div> :
-              <div className="grid">{cards.map(c=><article key={c.modelId} className="card">
-                <div className="cardhead"><span className="logo">{(models.find(m=>m.id===c.modelId)?.name || '?').slice(0,1)}</span><strong>{models.find(m=>m.id===c.modelId)?.name || c.modelId}</strong></div>
-                <div className="badge">{c.status==='loading'?'Cargando…':c.status==='stopped'?'Detenido':c.status==='error'?'Error':labels[c.source] || 'Respondido'}</div>
-                {c.status==='loading'?<div className="spinner"/>:<div className="answer">{c.text}</div>}
-                {c.cachedAt && <small>Referencia guardada el {new Date(c.cachedAt).toLocaleString('es')}</small>}{c.notice && <p className="notice">{c.notice}</p>}
-                <button className="secondary" disabled={busy} onClick={()=>retry(c.modelId)}>Reintentar</button>
+            {turns.length===0 ? <div className="empty"><div className="emptyicon"><ChatIcon/></div><strong>Tu conversación empieza aquí</strong><p>Las respuestas aparecerán cuando envíes una pregunta.</p></div> :
+              <div className="conversation">{turns.map((turn,index)=><article key={turn.id} className="turn">
+                <div className="turnquestion"><span className="userbadge">Tú</span><div><small>Pregunta {index+1}</small><p>{turn.question}</p></div></div>
+                <div className="grid">{turn.results.map(c=><section key={c.modelId} className="card">
+                  <div className="cardhead"><span className="logo">{(models.find(m=>m.id===c.modelId)?.name || '?').slice(0,1)}</span><strong>{models.find(m=>m.id===c.modelId)?.name || c.modelId}</strong></div>
+                  <div className="badge">{c.status==='loading'?'Cargando…':c.status==='stopped'?'Detenido':c.status==='error'?'Error':labels[c.source] || 'Respondido'}</div>
+                  {c.status==='loading'?<div className="spinner"/>:<div className="answer">{c.text}</div>}
+                  {c.cachedAt && <small>Referencia guardada el {new Date(c.cachedAt).toLocaleString('es')}</small>}{c.notice && <p className="notice">{c.notice}</p>}
+                  <button className="secondary" disabled={busy} onClick={()=>retry(turn.id,c.modelId,turn.question)}>Reintentar</button>
+                </section>)}</div>
               </article>)}</div>}
           </section>
         </div>
