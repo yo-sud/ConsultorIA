@@ -1,4 +1,4 @@
-import 'dotenv/config';
+﻿import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import pg from 'pg';
@@ -12,7 +12,9 @@ app.use(cors({ origin: (process.env.CORS_ORIGIN || 'http://localhost:5173').spli
 app.use(express.json({ limit: '64kb' }));
 const models = [
   ...(process.env.GROQ_API_KEY ? [{ id: 'groq', name: 'Groq', provider: 'groq' }] : []),
-  ...(process.env.OPENROUTER_API_KEY ? [{ id: 'openrouter', name: 'OpenRouter', provider: 'openrouter' }] : [])
+  ...(process.env.OPENROUTER_API_KEY ? [{ id: 'openrouter', name: 'OpenRouter', provider: 'openrouter' }] : []),
+  ...(process.env.GEMINI_API_KEY ? [{ id: 'gemini', name: 'Gemini', provider: 'gemini' }] : []),
+  ...((process.env.OPENROUTER_API_KEY || process.env.OPENAI_API_KEY) ? [{ id: 'chatgpt', name: 'ChatGPT', provider: process.env.OPENAI_API_KEY ? 'openai' : 'openrouter_chatgpt' }] : [])
 ];
 
 async function initDb() {
@@ -68,7 +70,7 @@ function passwordMatches(password, stored) {
 }
 function requireUser(req, res, next) {
   const id = currentUserId(req);
-  if (!id) return res.status(401).json({ error: 'Inicia sesión para acceder al historial.' });
+  if (!id) return res.status(401).json({ error: 'Inicia sesiÃ³n para acceder al historial.' });
   req.userId = id;
   next();
 }
@@ -80,7 +82,7 @@ app.post('/api/auth/register', async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
   if (!authSecret) return res.status(503).json({ error: 'Falta configurar AUTH_SECRET en Render.' });
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 10) return res.status(400).json({ error: 'Usa un correo válido y una contraseña de al menos 10 caracteres.' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 10) return res.status(400).json({ error: 'Usa un correo vÃ¡lido y una contraseÃ±a de al menos 10 caracteres.' });
   try {
     const result = await pool.query('INSERT INTO users(email,password_hash) VALUES($1,$2) RETURNING id,email', [email, hashPassword(password)]);
     setSession(res, result.rows[0].id);
@@ -94,7 +96,7 @@ app.post('/api/auth/register', async (req, res) => {
 app.post('/api/auth/login', async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase(), password = String(req.body?.password || '');
   const result = await pool.query('SELECT id,email,password_hash FROM users WHERE email=$1', [email]);
-  if (!result.rowCount || !passwordMatches(password, result.rows[0].password_hash)) return res.status(401).json({ error: 'Correo o contraseña incorrectos.' });
+  if (!result.rowCount || !passwordMatches(password, result.rows[0].password_hash)) return res.status(401).json({ error: 'Correo o contraseÃ±a incorrectos.' });
   setSession(res, result.rows[0].id);
   res.json({ user: { id: result.rows[0].id, email: result.rows[0].email } });
 });
@@ -125,7 +127,7 @@ app.get('/api/chats/:id', requireUser, async (req, res) => {
 });
 app.post('/api/chats/:id/messages', requireUser, async (req, res) => {
   const { role, modelId, content, source } = req.body || {};
-  if (!['user', 'assistant'].includes(role) || typeof content !== 'string' || content.length > 30000) return res.status(400).json({ error: 'Mensaje no válido.' });
+  if (!['user', 'assistant'].includes(role) || typeof content !== 'string' || content.length > 30000) return res.status(400).json({ error: 'Mensaje no vÃ¡lido.' });
   const chat = await pool.query('SELECT id FROM chats WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
   if (!chat.rowCount) return res.status(404).json({ error: 'Chat no encontrado.' });
   await pool.query('INSERT INTO messages(chat_id,role,model_id,content,source) VALUES($1,$2,$3,$4,$5)', [req.params.id, role, modelId || null, content, source || null]);
@@ -157,23 +159,81 @@ async function checkLimit(visitorId) {
   return { ok: true };
 }
 async function callModel(model, question, extra='') {
-  const groq = model.provider === 'groq';
-  const url = groq ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://openrouter.ai/api/v1/chat/completions';
-  const token = groq ? process.env.GROQ_API_KEY : process.env.OPENROUTER_API_KEY;
-  const modelName = groq ? (process.env.GROQ_MODEL || 'openai/gpt-oss-120b') : (process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Number(process.env.REQUEST_TIMEOUT_MS || 30000));
+  const reference = extra ? `Usa esta respuesta previa solo como referencia y redacta una respuesta Ãºtil, corregida y autÃ³noma.\n\nReferencia:\n${extra}\n\n` : '';
+  const prompt = reference + question;
   try {
-    const response = await fetch(url, { method:'POST', signal:controller.signal, headers:{'Authorization':`Bearer ${token}`,'Content-Type':'application/json', ...(groq ? {} : {'HTTP-Referer':process.env.SITE_URL || 'https://consultoria.example','X-Title':'ConsultorIA'})}, body:JSON.stringify({model:modelName,messages:[...(extra ? [{role:'system',content:`Usa esta respuesta previa solo como referencia y redacta una respuesta útil, corregida y autónoma.\n\nReferencia:\n${extra}`}]:[]),{role:'user',content:question}],temperature:0.7}) });
-    if (!response.ok) {
-      const detail=(await response.text()).slice(0,600);
-      throw new Error(`HTTP ${response.status}: ${detail}`);
+    if (model.provider === 'groq' || model.provider === 'openrouter' || model.provider === 'openrouter_chatgpt' || model.provider === 'openai') {
+      const groq = model.provider === 'groq';
+      const openai = model.provider === 'openai';
+      const openrouterChatgpt = model.provider === 'openrouter_chatgpt';
+      const url = groq
+        ? 'https://api.groq.com/openai/v1/chat/completions'
+        : openai
+          ? 'https://api.openai.com/v1/chat/completions'
+          : 'https://openrouter.ai/api/v1/chat/completions';
+      const token = groq ? process.env.GROQ_API_KEY : openai ? process.env.OPENAI_API_KEY : process.env.OPENROUTER_API_KEY;
+      const modelName = groq
+        ? (process.env.GROQ_MODEL || 'openai/gpt-oss-120b')
+        : openai
+          ? (process.env.OPENAI_MODEL || 'gpt-4o-mini')
+          : openrouterChatgpt
+            ? (process.env.OPENROUTER_CHATGPT_MODEL || 'openai/gpt-oss-20b:free')
+            : (process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free');
+      const response = await fetch(url, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          ...((groq || openai) ? {} : { 'HTTP-Referer': process.env.SITE_URL || 'https://consultoria.example', 'X-Title': 'ConsultorIA' })
+        },
+        body: JSON.stringify({
+          model: modelName,
+          messages: [
+            ...(extra ? [{ role: 'system', content: `Usa esta respuesta previa solo como referencia y redacta una respuesta Ãºtil, corregida y autÃ³noma.\n\nReferencia:\n${extra}` }] : []),
+            { role: 'user', content: question }
+          ],
+          temperature: 0.7
+        })
+      });
+      if (!response.ok) {
+        const detail = (await response.text()).slice(0, 600);
+        throw new Error(`HTTP ${response.status}: ${detail}`);
+      }
+      const data = await response.json();
+      const text = data.choices?.[0]?.message?.content?.trim();
+      if (!text) throw new Error('Respuesta vacÃ­a');
+      return text;
     }
-    const data=await response.json();
-    const text=data.choices?.[0]?.message?.content?.trim();
-    if (!text) throw new Error('Respuesta vacía');
-    return text;
-  } finally { clearTimeout(timer); }
+
+    if (model.provider === 'gemini') {
+      const modelName = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`;
+      const response = await fetch(url, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.7 }
+        })
+      });
+      if (!response.ok) {
+        const detail = (await response.text()).slice(0, 600);
+        throw new Error(`HTTP ${response.status}: ${detail}`);
+      }
+      const data = await response.json();
+      const text = (data.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('').trim();
+      if (!text) throw new Error('Respuesta vacÃ­a');
+      return text;
+    }
+
+    throw new Error(`Proveedor no soportado: ${model.provider}`);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 async function resolveModel(model, question, mode, forceNew) {
   const cached = await cacheGet(question, model.id, mode);
@@ -183,8 +243,17 @@ async function resolveModel(model, question, mode, forceNew) {
     await cachePut(question,model.id,mode,text,'fresh');
     return {modelId:model.id,status:'ok',source:'fresh',text,cachedAt:null};
   } catch (err) {
-    console.error('[AI_PROVIDER_ERROR]', JSON.stringify({provider:model.provider,model:model.id,modelName:model.provider==='groq'?(process.env.GROQ_MODEL||'openai/gpt-oss-120b'):(process.env.OPENROUTER_MODEL||'meta-llama/llama-3.3-70b-instruct:free'),message:err.message}));
-    if (!cached) return {modelId:model.id,status:'error',source:null,text:'Este modelo no está disponible y no hay una respuesta guardada para esta pregunta.',error:err.message};
+        const modelName = model.provider === 'groq'
+      ? (process.env.GROQ_MODEL || 'openai/gpt-oss-120b')
+      : model.provider === 'openai'
+        ? (process.env.OPENAI_MODEL || 'gpt-4o-mini')
+        : model.provider === 'openrouter_chatgpt'
+          ? (process.env.OPENROUTER_CHATGPT_MODEL || 'openai/gpt-oss-20b:free')
+          : model.provider === 'gemini'
+            ? (process.env.GEMINI_MODEL || 'gemini-2.0-flash')
+            : (process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free');
+    console.error('[AI_PROVIDER_ERROR]', JSON.stringify({ provider: model.provider, model: model.id, modelName, message: err.message }));
+    if (!cached) return {modelId:model.id,status:'error',source:null,text:'Este modelo no estÃ¡ disponible y no hay una respuesta guardada para esta pregunta.',error:err.message};
     const alternate=models.find(m=>m.id!==model.id);
     if (alternate) {
       try {
@@ -193,7 +262,7 @@ async function resolveModel(model, question, mode, forceNew) {
         return {modelId:model.id,status:'ok',source:'cache_generated_fallback',text,cachedAt:cached.created_at,notice:'Respuesta de respaldo generada con otro modelo.'};
       } catch {}
     }
-    return {modelId:model.id,status:'ok',source:'cache_fallback',text:cached.answer_text,cachedAt:cached.created_at,notice:'Modelo no disponible. Respuesta entregada desde caché.'};
+    return {modelId:model.id,status:'ok',source:'cache_fallback',text:cached.answer_text,cachedAt:cached.created_at,notice:'Modelo no disponible. Respuesta entregada desde cachÃ©.'};
   }
 }
 app.get('/health', (_req,res)=>res.json({ok:true}));
@@ -201,10 +270,10 @@ app.get('/api/models', (_req,res)=>res.json({models:models.map(m=>({...m,enabled
 app.post(['/api/ask','/api/ask/stream'], async (req,res)=>{
   const {visitorId,question,mode,modelIds,forceNew=false,cacheMode}=req.body || {};
   if (typeof visitorId!=='string' || visitorId.length<8 || typeof question!=='string' || !question.trim() || question.length>8000 || !['single','parallel'].includes(mode) || !Array.isArray(modelIds) || modelIds.length<1 || (mode==='single' && modelIds.length!==1) || (mode==='parallel' && modelIds.length<2)) return res.status(400).json({error:'Revisa la pregunta, el modo y los modelos seleccionados.'});
-  if (new Set(modelIds).size!==modelIds.length || modelIds.some(id=>!models.some(m=>m.id===id))) return res.status(400).json({error:'Uno o más modelos no están habilitados.'});
+  if (new Set(modelIds).size!==modelIds.length || modelIds.some(id=>!models.some(m=>m.id===id))) return res.status(400).json({error:'Uno o mÃ¡s modelos no estÃ¡n habilitados.'});
   try {
     const limit=await checkLimit(visitorId);
-    if (!limit.ok) return res.status(429).json({error:'Límite de consultas alcanzado para este visitante. Intenta más tarde.'});
+    if (!limit.ok) return res.status(429).json({error:'LÃ­mite de consultas alcanzado para este visitante. Intenta mÃ¡s tarde.'});
     const effectiveMode=forceNew && ['single','parallel'].includes(cacheMode) ? cacheMode : mode;
     if (req.path.endsWith('/stream')) {
       res.setHeader('Content-Type','application/x-ndjson; charset=utf-8');
@@ -220,9 +289,12 @@ app.post(['/api/ask','/api/ask/stream'], async (req,res)=>{
     }
     const results=await Promise.all(modelIds.map(id=>resolveModel(models.find(m=>m.id===id),question,effectiveMode,Boolean(forceNew))));
     res.json({requestId:randomUUID(),results});
-  } catch (err) { console.error(err); if(res.headersSent) return res.end(); res.status(500).json({error:'No se pudo completar la consulta. Intenta más tarde.'}); }
+  } catch (err) { console.error(err); if(res.headersSent) return res.end(); res.status(500).json({error:'No se pudo completar la consulta. Intenta mÃ¡s tarde.'}); }
 });
 const frontendDirectory = fileURLToPath(new URL('../../frontend/dist/', import.meta.url));
 app.use(express.static(frontendDirectory));
 
 initDb().then(()=>app.listen(port,()=>console.log(`API lista en :${port}`))).catch(err=>{console.error('No se pudo conectar a PostgreSQL',err);process.exit(1)});
+
+
+

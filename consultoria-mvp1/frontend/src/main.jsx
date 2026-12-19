@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+﻿import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
 
 const api = import.meta.env.DEV ? (import.meta.env.VITE_API_URL || 'http://localhost:3001').replace(/\/$/,'') : '';
-const labels = {fresh:'Respuesta nueva',cache_hit:'Desde caché',cache_fallback:'Salvavidas desde caché',cache_generated_fallback:'Generada desde caché'};
+const labels = {fresh:'Respuesta nueva',cache_hit:'Desde cachÃ©',cache_fallback:'Salvavidas desde cachÃ©',cache_generated_fallback:'Generada desde cachÃ©'};
 function visitorId() {
   let id=localStorage.getItem('visitor_id');
   if (!id) { id=crypto.randomUUID(); localStorage.setItem('visitor_id',id); }
@@ -46,7 +46,7 @@ function App() {
     if(active.current) active.current.abort();
     const controller=new AbortController();active.current=controller;setBusy(true);setError('');lastQuestion.current=q;if(!forceNew) lastMode.current=requestMode;
     let activeChatId=chatId;
-    if(user&&!forceNew){try{if(!activeChatId){const cr=await fetch(`${api}/api/chats`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:q.slice(0,80)})});const cd=await cr.json();if(!cr.ok)throw Error(cd.error||'No se pudo crear el chat.');activeChatId=cd.chat.id;setChatId(activeChatId);await loadChats();}const mr=await fetch(`${api}/api/chats/${activeChatId}/messages`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'user',content:q})});if(!mr.ok)throw Error('No se guardó tu pregunta en el historial.');}catch(e){setError(`No se pudo guardar el chat: ${e.message}`);}}
+    if(user&&!forceNew){try{if(!activeChatId){const cr=await fetch(`${api}/api/chats`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:q.slice(0,80)})});const cd=await cr.json();if(!cr.ok)throw Error(cd.error||'No se pudo crear el chat.');activeChatId=cd.chat.id;setChatId(activeChatId);await loadChats();}const mr=await fetch(`${api}/api/chats/${activeChatId}/messages`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'user',content:q})});if(!mr.ok)throw Error('No se guardÃ³ tu pregunta en el historial.');}catch(e){setError(`No se pudo guardar el chat: ${e.message}`);}}
     const turnId=targetTurnId || crypto.randomUUID();
     if(targetTurnId) setTurns(items=>items.map(t=>t.id===turnId?{...t,results:t.results.map(x=>ids.includes(x.modelId)?{...x,status:'loading',text:undefined}:x)}:t));
     else setTurns(items=>[...items,{id:turnId,question:q,results:ids.map(id=>({modelId:id,status:'loading'}))}]);
@@ -59,7 +59,7 @@ function App() {
         if(!line.trim() || active.current!==controller) return;
         const result=JSON.parse(line);
         setTurns(items=>items.map(t=>t.id===turnId?{...t,results:t.results.map(x=>x.modelId===result.modelId?result:x)}:t));
-        if(user&&activeChatId&&result.text) fetch(`${api}/api/chats/${activeChatId}/messages`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'assistant',modelId:result.modelId,content:result.text,source:result.source})}).then(async r=>{if(!r.ok)setError('La respuesta apareció, pero no se pudo guardar en el historial.');await loadChats();}).catch(()=>setError('La respuesta apareció, pero falló el guardado del historial.'));
+        if(user&&activeChatId&&result.text) fetch(`${api}/api/chats/${activeChatId}/messages`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'assistant',modelId:result.modelId,content:result.text,source:result.source})}).then(async r=>{if(!r.ok)setError('La respuesta apareciÃ³, pero no se pudo guardar en el historial.');await loadChats();}).catch(()=>setError('La respuesta apareciÃ³, pero fallÃ³ el guardado del historial.'));
       }
       while(true) {
         const {value,done}=await reader.read();
@@ -77,7 +77,7 @@ function App() {
   function stop(){active.current?.abort();}
   function reset(){ if(active.current){active.current.abort();active.current=null;}setBusy(false);setQuestion('');setTurns([]);setError('');setChatId(null); }
   function retry(turnId,id,q){ ask([id],q,true,'single',turnId); }
-  if(screen==='landing') return <div className="landing"><header className="landingbar"><div className="brand"><span className="brandmark"><BotIcon/></span>ConsultorIA</div><button className="account-button" onClick={()=>setScreen('chat')}>Abrir consultor →</button></header><main className="landing-hero"><div className="hero-copy"><span className="hero-kicker">GROQ · OPENROUTER</span><h1>Una pregunta.<br/><em>Varias perspectivas.</em></h1><p>Consulta modelos de inteligencia artificial en un solo lugar. Pregunta a uno o compara respuestas en paralelo.</p><button className="primary" onClick={()=>setScreen('chat')}>Ir al consultor →</button><button className="hero-account" onClick={()=>{setScreen('chat');setAuthMode('register');setAuthOpen(true);}}>Crear una cuenta para guardar mi historial</button></div><div className="hero-preview"><div className="preview-head"><span className="botbadge"><BotIcon/></span><div><b>ConsultorIA</b><p>Comparación en paralelo</p></div></div><div className="preview-bubble"><small>TU PREGUNTA</small><p>¿Cómo puedo organizar mejor mi semana?</p></div><div className="preview-bubble answer-bubble"><b>Groq</b><p>Define tus prioridades y reserva tiempo para tus tareas importantes.</p></div><div className="preview-bubble answer-bubble"><b>OpenRouter</b><p>Agrupa tareas similares y deja espacios para enfocarte.</p></div></div></main></div>;
+  if(screen==='landing') return <div className="landing"><header className="landingbar"><div className="brand"><span className="brandmark"><BotIcon/></span>ConsultorIA</div><button className="account-button" onClick={()=>setScreen('chat')}>Abrir consultor â†’</button></header><main className="landing-hero"><div className="hero-copy"><span className="hero-kicker">GROQ Â· OPENROUTER</span><h1>Una pregunta.<br/><em>Varias perspectivas.</em></h1><p>Consulta modelos de inteligencia artificial en un solo lugar. Pregunta a uno o compara respuestas en paralelo.</p><button className="primary" onClick={()=>setScreen('chat')}>Ir al consultor â†’</button><button className="hero-account" onClick={()=>{setScreen('chat');setAuthMode('register');setAuthOpen(true);}}>Crear una cuenta para guardar mi historial</button></div><div className="hero-preview"><div className="preview-head"><span className="botbadge"><BotIcon/></span><div><b>ConsultorIA</b><p>ComparaciÃ³n en paralelo</p></div></div><div className="preview-bubble"><small>TU PREGUNTA</small><p>Â¿CÃ³mo puedo organizar mejor mi semana?</p></div><div className="preview-bubble answer-bubble"><b>Groq</b><p>Define tus prioridades y reserva tiempo para tus tareas importantes.</p></div><div className="preview-bubble answer-bubble"><b>OpenRouter</b><p>Agrupa tareas similares y deja espacios para enfocarte.</p></div><div className="preview-bubble answer-bubble"><b>ChatGPT</b><p>Prioriza 3 objetivos y revisa tu avance al final del día.</p></div></div></main></div>;
   return <div className="app">
     <header className="topbar">
       <div className="brand"><span className="brandmark" aria-hidden="true"><BotIcon/></span><span>ConsultorIA</span></div>
@@ -87,7 +87,7 @@ function App() {
       <aside className="rail" aria-label="Acciones">
         <button className="railactive" title="Consultas" aria-label="Consultas"><ChatIcon/></button>
         <button title="Nuevo chat" aria-label="Nuevo chat" onClick={reset}><PlusIcon/></button>
-        {user&&<nav className="saved-chat-list"><strong>HISTORIAL</strong>{savedChats.length===0&&<small>Tus chats guardados aparecerán aquí.</small>}{savedChats.map(c=><button key={c.id} title={c.title} onClick={()=>openSavedChat(c.id)}>{c.title.slice(0,80)}</button>)}</nav>}
+        {user&&<nav className="saved-chat-list"><strong>HISTORIAL</strong>{savedChats.length===0&&<small>Tus chats guardados aparecerÃ¡n aquÃ­.</small>}{savedChats.map(c=><button key={c.id} title={c.title} onClick={()=>openSavedChat(c.id)}>{c.title.slice(0,80)}</button>)}</nav>}
       </aside>
       <main className="shell">
         <div className="intro">
@@ -99,29 +99,29 @@ function App() {
             <h2>Preparar consulta</h2>
             <form onSubmit={e=>{e.preventDefault();ask();}}>
               <label htmlFor="question">Tu pregunta</label>
-              <textarea id="question" value={question} maxLength={8000} onChange={e=>setQuestion(e.target.value)} placeholder="Escribe aquí lo que quieres preguntar…" rows="6" required/>
+              <textarea id="question" value={question} maxLength={8000} onChange={e=>setQuestion(e.target.value)} placeholder="Escribe aquÃ­ lo que quieres preguntarâ€¦" rows="6" required/>
               <div className="fieldgroup"><span className="field">Modo de consulta</span>
                 <div className="seg">{[['single','Individual'],['parallel','Paralelo']].map(([v,n])=><button type="button" key={v} className={mode===v?'chosen':''} aria-pressed={mode===v} onClick={()=>changeMode(v)}>{n}</button>)}</div>
               </div>
               <div className="fieldgroup"><span className="field">Modelos disponibles</span>
-                <div className="chips">{models.map(m=><button type="button" key={m.id} aria-pressed={selected.includes(m.id)} className={selected.includes(m.id)?'chip selected':'chip'} onClick={()=>toggle(m.id)}><span className="dot"/>{m.name}{selected.includes(m.id)?' ✓':''}</button>)}</div>
+                <div className="chips">{models.map(m=><button type="button" key={m.id} aria-pressed={selected.includes(m.id)} className={selected.includes(m.id)?'chip selected':'chip'} onClick={()=>toggle(m.id)}><span className="dot"/>{m.name}{selected.includes(m.id)?' âœ“':''}</button>)}</div>
                 {connection!=='ready' && <div className="connection" role="status">
-                  {connection==='loading'?'Buscando modelos…':connection==='empty'?'La API respondió, pero no tiene modelos habilitados.':'No se pudo conectar con la API. Revisa la dirección del backend publicado.'}
+                  {connection==='loading'?'Buscando modelosâ€¦':connection==='empty'?'La API respondiÃ³, pero no tiene modelos habilitados.':'No se pudo conectar con la API. Revisa la direcciÃ³n del backend publicado.'}
                   {connection!=='loading' && <button type="button" onClick={()=>setAttempt(x=>x+1)}>Volver a intentar</button>}
                 </div>}
               </div>
-              <div className="actions"><button className="primary" disabled={busy || connection!=='ready'} type="submit">Consultar <span aria-hidden="true">→</span></button>{busy && <button className="secondary" type="button" onClick={stop}>Detener</button>}</div>
+              <div className="actions"><button className="primary" disabled={busy || connection!=='ready'} type="submit">Consultar <span aria-hidden="true">â†’</span></button>{busy && <button className="secondary" type="button" onClick={stop}>Detener</button>}</div>
             </form>
             {error && <div className="alert" role="alert">{error}</div>}
           </section>
           <section className="results">
             <div className="resulttitle"><span className="botbadge"><BotIcon/></span><div><h2>Respuestas</h2><p>Resultados por modelo</p></div></div>
-            {turns.length===0 ? <div className="empty"><div className="emptyicon"><ChatIcon/></div><strong>Tu conversación empieza aquí</strong><p>Las respuestas aparecerán cuando envíes una pregunta.</p></div> :
+            {turns.length===0 ? <div className="empty"><div className="emptyicon"><ChatIcon/></div><strong>Tu conversaciÃ³n empieza aquÃ­</strong><p>Las respuestas aparecerÃ¡n cuando envÃ­es una pregunta.</p></div> :
               <div className="conversation">{turns.map((turn,index)=><article key={turn.id} className="turn">
-                <div className="turnquestion"><span className="userbadge">Tú</span><div><small>Pregunta {index+1}</small><p>{turn.question}</p></div></div>
+                <div className="turnquestion"><span className="userbadge">TÃº</span><div><small>Pregunta {index+1}</small><p>{turn.question}</p></div></div>
                 <div className="grid">{turn.results.map(c=><section key={c.modelId} className="card">
                   <div className="cardhead"><span className="logo">{(models.find(m=>m.id===c.modelId)?.name || '?').slice(0,1)}</span><strong>{models.find(m=>m.id===c.modelId)?.name || c.modelId}</strong></div>
-                  <div className="badge">{c.status==='loading'?'Cargando…':c.status==='stopped'?'Detenido':c.status==='error'?'Error':labels[c.source] || 'Respondido'}</div>
+                  <div className="badge">{c.status==='loading'?'Cargandoâ€¦':c.status==='stopped'?'Detenido':c.status==='error'?'Error':labels[c.source] || 'Respondido'}</div>
                   {c.status==='loading'?<div className="spinner"/>:<div className="answer">{c.text}</div>}
                   {c.cachedAt && <small>Referencia guardada el {new Date(c.cachedAt).toLocaleString('es')}</small>}{c.notice && <p className="notice">{c.notice}</p>}
                   <button className="secondary" disabled={busy} onClick={()=>retry(turn.id,c.modelId,turn.question)}>Reintentar</button>
@@ -132,8 +132,9 @@ function App() {
         <footer>Las preguntas pueden guardarse para mejorar los tiempos de respuesta.</footer>
       </main>
     </div>
-    {authOpen&&<div className="auth-backdrop"><section className="auth-dialog"><button className="auth-close" onClick={()=>setAuthOpen(false)}>×</button><h2>{authMode==='register'?'Crear cuenta':'Iniciar sesión'}</h2><p>Guarda y vuelve a abrir tus conversaciones.</p><form onSubmit={submitAuth}><label>Correo electrónico</label><input type="email" autoComplete="email" required value={authEmail} onChange={e=>setAuthEmail(e.target.value)}/><label>Contraseña</label><input type="password" autoComplete={authMode==='register'?'new-password':'current-password'} minLength={authMode==='register'?10:1} required value={authPassword} onChange={e=>setAuthPassword(e.target.value)}/>{authMode==='register'&&<small>Usa al menos 10 caracteres.</small>}{authMessage&&<div className="alert">{authMessage}</div>}<button className="primary" type="submit">{authMode==='register'?'Registrarme':'Entrar'}</button></form><button className="auth-switch" onClick={()=>{setAuthMode(authMode==='register'?'login':'register');setAuthMessage('');}}>{authMode==='register'?'Ya tengo cuenta':'Crear una cuenta'}</button></section></div>}
+    {authOpen&&<div className="auth-backdrop"><section className="auth-dialog"><button className="auth-close" onClick={()=>setAuthOpen(false)}>Ã—</button><h2>{authMode==='register'?'Crear cuenta':'Iniciar sesiÃ³n'}</h2><p>Guarda y vuelve a abrir tus conversaciones.</p><form onSubmit={submitAuth}><label>Correo electrÃ³nico</label><input type="email" autoComplete="email" required value={authEmail} onChange={e=>setAuthEmail(e.target.value)}/><label>ContraseÃ±a</label><input type="password" autoComplete={authMode==='register'?'new-password':'current-password'} minLength={authMode==='register'?10:1} required value={authPassword} onChange={e=>setAuthPassword(e.target.value)}/>{authMode==='register'&&<small>Usa al menos 10 caracteres.</small>}{authMessage&&<div className="alert">{authMessage}</div>}<button className="primary" type="submit">{authMode==='register'?'Registrarme':'Entrar'}</button></form><button className="auth-switch" onClick={()=>{setAuthMode(authMode==='register'?'login':'register');setAuthMessage('');}}>{authMode==='register'?'Ya tengo cuenta':'Crear una cuenta'}</button></section></div>}
   </div>;
 }
 createRoot(document.getElementById('root')).render(<App/>);
+
 
