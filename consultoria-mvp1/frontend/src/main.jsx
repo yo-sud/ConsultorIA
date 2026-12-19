@@ -386,6 +386,7 @@ function App() {
                               )}
                               {c.cachedAt && <small className="cache-note">Referencia guardada el {new Date(c.cachedAt).toLocaleString('es')}</small>}
                               {c.notice && <p className="notice">{c.notice}</p>}
+                              {c.error && !c.notice && <p className="notice error-detail">Detalle: {c.error}</p>}
                               <div className="card-actions">
                                 <button className="secondary" disabled={busy} onClick={() => retry(turn.id, c.modelId, turn.question)}>Reintentar</button>
                               </div>
@@ -431,3 +432,4 @@ function App() {
 }
 
 createRoot(document.getElementById('root')).render(<App />);
+

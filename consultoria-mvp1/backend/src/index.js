@@ -253,7 +253,7 @@ async function resolveModel(model, question, mode, forceNew) {
             ? (process.env.GEMINI_MODEL || 'gemini-2.0-flash')
             : (process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free');
     console.error('[AI_PROVIDER_ERROR]', JSON.stringify({ provider: model.provider, model: model.id, modelName, message: err.message }));
-    if (!cached) return {modelId:model.id,status:'error',source:null,text:'Este modelo no está disponible y no hay una respuesta guardada para esta pregunta.',error:err.message};
+    if (!cached) return {modelId:model.id,status:'error',source:null,text:'Este modelo no está disponible y no hay una respuesta guardada para esta pregunta.',error:err.message,notice:`Detalle: ${err.message.slice(0,180)}`};
     const alternate=models.find(m=>m.id!==model.id);
     if (alternate) {
       try {
@@ -295,6 +295,7 @@ const frontendDirectory = fileURLToPath(new URL('../../frontend/dist/', import.m
 app.use(express.static(frontendDirectory));
 
 initDb().then(()=>app.listen(port,()=>console.log(`API lista en :${port}`))).catch(err=>{console.error('No se pudo conectar a PostgreSQL',err);process.exit(1)});
+
 
 
 
