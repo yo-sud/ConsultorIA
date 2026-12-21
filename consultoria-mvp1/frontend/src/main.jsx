@@ -437,6 +437,7 @@ function App() {
                             const model = models.find(m => m.id === c.modelId);
                             const mmeta = meta[c.modelId] || { color: '#6d5efc', bg: '#f1efff' };
                             const statusLabel = c.status === 'loading' ? 'Cargando…' : c.status === 'stopped' ? 'Detenido' : c.status === 'error' ? 'Error' : (labels[c.source] || 'Respondido');
+                            const showBadge = c.status === 'loading' || c.status === 'stopped';
                             return (
                               <section key={c.modelId} className={`card ${c.status === 'loading' ? 'is-loading' : ''}`} style={{ '--accent': mmeta.color, '--accent-bg': mmeta.bg }}>
                                 <div className="cardhead">
@@ -445,7 +446,7 @@ function App() {
                                     <strong>{model?.name || c.modelId}</strong>
                                     <span className="model-sub">Modelo de IA</span>
                                   </div>
-                                  <div className={`badge badge-${c.status} badge-source-${c.source || 'none'}`}>{statusLabel}</div>
+                                  {showBadge && <div className={`badge badge-${c.status} badge-source-${c.source || 'none'}`}>{statusLabel}</div>}
                                 </div>
                                 {c.status === 'loading' ? (
                                   <div className="loading-state">
