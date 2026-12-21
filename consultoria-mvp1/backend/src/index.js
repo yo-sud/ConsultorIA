@@ -205,7 +205,8 @@ async function callModel(model, question, extra='') {
   const prompt = reference + question;
   const maxTokens = Math.min(Math.max(Number(process.env.MAX_RESPONSE_TOKENS || 700), 120), 4000);
   const reasoningReserve = Math.min(Math.max(Number(process.env.REASONING_RESERVE || 700), 0), 3000);
-  const brevity = 'Responde en español de forma clara y breve. Ve al punto y evita texto innecesario; solo da más detalle si el usuario lo pide.';
+  const today = new Date().toISOString().slice(0, 10);
+  const brevity = `Responde en español de forma clara y breve. Ve al punto y evita texto innecesario; solo da más detalle si el usuario lo pide. La fecha actual (UTC) es ${today}; úsala para responder preguntas sobre hoy, ayer o mañana.`;
   try {
     if (model.provider === 'groq' || model.provider === 'openrouter' || model.provider === 'openrouter_chatgpt' || model.provider === 'openai') {
       const groq = model.provider === 'groq';
