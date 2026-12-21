@@ -37,6 +37,9 @@ function SendIcon() {
 function FolderIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" strokeLinejoin="round"/></svg>;
 }
+function StopIcon() {
+  return <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>;
+}
 function ModelMark({ id, name }) {
   const m = meta[id] || { color: '#6d5efc', bg: '#f1efff', letter: (name || '?').slice(0, 2).toUpperCase() };
   return <span className="logo" style={{ color: m.color, background: m.bg, borderColor: m.color + '33' }}>{m.letter}</span>;
@@ -69,8 +72,9 @@ function App() {
   const [editingProjectId, setEditingProjectId] = useState(null);
   const [projectError, setProjectError] = useState('');
   const active = useRef(null);
-  const lastQuestion = useRef('');
   const lastMode = useRef('single');
+  const bottomRef = useRef(null);
+  const composerRef = useRef(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -94,6 +98,8 @@ function App() {
       if (d.user) { loadProjects(); loadChats(null); }
     }).catch(() => {});
   }, []);
+
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [turns, busy]);
 
   async function loadProjects() {
     try {
@@ -140,7 +146,7 @@ function App() {
     setChatId(id);
     const proj = projects.find(p => p.id === d.chat?.project_id) || null;
     if (d.chat?.project_id) setCurrentProject(proj);
-    setTurns([]);
+    const nextTurns = [];
     for (let i = 0; i < d.messages.length;) {
       const q = d.messages[i++];
       if (q.role !== 'user') continue;
@@ -149,8 +155,9 @@ function App() {
         const m = d.messages[i++];
         group.push({ modelId: m.model_id, status: 'ok', source: m.source, text: m.content });
       }
-      setTurns(t => [...t, { id: crypto.randomUUID(), question: q.content, results: group }]);
+      nextTurns.push({ id: crypto.randomUUID(), question: q.content, results: group });
     }
+    setTurns(nextTurns);
     setScreen('chat');
   }
 
@@ -211,7 +218,6 @@ function App() {
     const controller = new AbortController();
     active.current = controller;
     setBusy(true); setError('');
-    lastQuestion.current = q;
     if (!forceNew) lastMode.current = requestMode;
     let activeChatId = chatId;
     if (user && !forceNew) {
@@ -230,7 +236,7 @@ function App() {
     }
     const turnId = targetTurnId || crypto.randomUUID();
     if (targetTurnId) setTurns(items => items.map(t => t.id === turnId ? { ...t, results: t.results.map(x => ids.includes(x.modelId) ? { ...x, status: 'loading', text: undefined } : x) } : t));
-    else setTurns(items => [...items, { id: turnId, question: q, results: ids.map(id => ({ modelId: id, status: 'loading' })) }]);
+    else { setTurns(items => [...items, { id: turnId, question: q, results: ids.map(id => ({ modelId: id, status: 'loading' })) }]); setQuestion(''); }
     try {
       const response = await fetch(`${api}/api/ask/stream`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal, body: JSON.stringify({ visitorId: visitorId(), question: q, mode: requestMode, modelIds: ids, forceNew, cacheMode: lastMode.current, projectId: currentProject?.id || null }) });
       if (!response.ok) { const data = await response.json(); throw Error(data.error || 'Error de consulta.'); }
@@ -261,6 +267,9 @@ function App() {
   function reset() { if (active.current) { active.current.abort(); active.current = null; } setBusy(false); setQuestion(''); setTurns([]); setError(''); setChatId(null); }
   function retry(turnId, id, q) { ask([id], q, true, 'single', turnId); }
   function goHome() { setScreen('landing'); }
+  function onComposerKeyDown(e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!busy) ask(); }
+  }
 
   if (screen === 'landing') return (
     <div className="landing">
@@ -377,89 +386,28 @@ function App() {
           </div>
         </aside>
 
-        <main className="shell">
-          <div className="intro">
-            <div>
+        <main className="chat-shell">
+          <div className="chat-top">
+            <div className="chat-top-left">
               <div className="eyebrow">{currentProject ? 'PROYECTO' : 'CONSULTAS'}</div>
               <h1>{currentProject ? currentProject.name : 'Consultor de IA'}</h1>
               <p>{currentProject
-                ? (currentProject.instructions ? 'Este proyecto tiene instrucciones que se aplicarán a tus consultas.' : 'Proyecto sin instrucciones. Puedes agregar instrucciones para guiar a los modelos.')
-                : 'Haz una pregunta y compara las respuestas de tus modelos en un solo lugar.'}</p>
-              {currentProject && currentProject.instructions && <div className="project-instructions-preview"><strong>Instrucciones:</strong> {currentProject.instructions.slice(0, 180)}{currentProject.instructions.length > 180 ? '…' : ''}</div>}
+                ? (currentProject.instructions ? 'Este proyecto aplica sus instrucciones a tus consultas.' : 'Proyecto sin instrucciones. Puedes agregar instrucciones para guiar a los modelos.')
+                : 'Pregunta a uno o varios modelos y compara sus respuestas en el mismo chat.'}</p>
+              {currentProject && currentProject.instructions && <div className="project-instructions-preview"><strong>Instrucciones:</strong> {currentProject.instructions.slice(0, 160)}{currentProject.instructions.length > 160 ? '…' : ''}</div>}
             </div>
-            <div className="intro-actions">
-              {currentProject && <button className="secondary" onClick={() => openProjectModal(currentProject)}>Editar proyecto</button>}
-              <button className="secondary" onClick={reset}><PlusIcon /> Nuevo chat</button>
-            </div>
+            {currentProject && <button className="secondary compact" onClick={() => openProjectModal(currentProject)}>Editar proyecto</button>}
           </div>
 
-          <div className="layout">
-            <section className="panel">
-              <div className="panel-head">
-                <h2>Preparar consulta</h2>
-                <p className="panel-sub">Elige el modo, selecciona modelos y envía tu pregunta.</p>
-              </div>
-              <form onSubmit={e => { e.preventDefault(); ask(); }}>
-                <label htmlFor="question">Tu pregunta</label>
-                <textarea id="question" value={question} maxLength={8000} onChange={e => setQuestion(e.target.value)} placeholder={currentProject ? `Escribe tu pregunta para el proyecto "${currentProject.name}"...` : 'Escribe aquí lo que quieres preguntar...'} rows="6" required />
-
-                <div className="fieldgroup">
-                  <span className="field">Modo de consulta</span>
-                  <div className="seg">
-                    {[['single', 'Individual'], ['parallel', 'Paralelo']].map(([v, n]) => (
-                      <button type="button" key={v} className={mode === v ? 'chosen' : ''} aria-pressed={mode === v} onClick={() => changeMode(v)}>{n}</button>
-                    ))}
-                  </div>
-                  <p className="hint">{mode === 'parallel' ? 'Se enviará la misma pregunta a varios modelos para comparar respuestas.' : 'Se enviará la pregunta a un solo modelo.'}</p>
-                </div>
-
-                <div className="fieldgroup">
-                  <span className="field">Modelos disponibles</span>
-                  <div className="chips">
-                    {models.map(m => {
-                      const mmeta = meta[m.id] || { color: '#6d5efc' };
-                      const on = selected.includes(m.id);
-                      return (
-                        <button type="button" key={m.id} aria-pressed={on} className={on ? 'chip selected' : 'chip'} style={on ? { borderColor: mmeta.color + '66', background: mmeta.color + '12', color: mmeta.color } : {}} onClick={() => toggle(m.id)}>
-                          <span className="dot" style={on ? { background: mmeta.color } : {}} />
-                          {m.name}
-                          {on ? ' ✓' : ''}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {connection !== 'ready' && (
-                    <div className="connection" role="status">
-                      {connection === 'loading' ? 'Buscando modelos…' : connection === 'empty' ? 'La API respondió, pero no tiene modelos habilitados.' : 'No se pudo conectar con la API. Revisa la dirección del backend publicado.'}
-                      {connection !== 'loading' && <button type="button" onClick={() => setAttempt(x => x + 1)}>Volver a intentar</button>}
-                    </div>
-                  )}
-                </div>
-
-                <div className="actions">
-                  <button className="primary" disabled={busy || connection !== 'ready'} type="submit"><SendIcon /> Consultar</button>
-                  {busy && <button className="secondary" type="button" onClick={stop}>Detener</button>}
-                </div>
-              </form>
-              {error && <div className="alert" role="alert">{error}</div>}
-            </section>
-
-            <section className="results">
-              <div className="resulttitle">
-                <span className="botbadge"><BotIcon /></span>
-                <div>
-                  <h2>Respuestas</h2>
-                  <p>Resultados por modelo{busy ? ' · consultando…' : ''}{currentProject ? ` · ${currentProject.name}` : ''}</p>
-                </div>
-              </div>
-
-              {turns.length === 0 ? (
-                <div className="empty">
+          <div className="messages" aria-live="polite">
+            {turns.length === 0 ? (
+              <div className="empty-chat">
+                <div className="empty-chat-inner">
                   <div className="emptyicon"><ChatIcon /></div>
-                  <strong>{currentProject ? `Proyecto: ${currentProject.name}` : 'Tu conversación empieza aquí'}</strong>
+                  <strong>{currentProject ? `Proyecto: ${currentProject.name}` : '¿En qué puedo ayudarte hoy?'}</strong>
                   <p>{currentProject
-                    ? 'Las preguntas que hagas en este proyecto usarán sus instrucciones como contexto.'
-                    : 'Escribe una pregunta, elige uno o varios modelos y verás las respuestas en este panel.'}</p>
+                    ? 'Las preguntas que hagas aquí usarán las instrucciones del proyecto como contexto.'
+                    : 'Escribe tu pregunta abajo. Puedes consultar un modelo o comparar varios en paralelo.'}</p>
                   <div className="empty-tips">
                     <span>Modo individual</span>
                     <span>Modo paralelo</span>
@@ -467,58 +415,116 @@ function App() {
                     <span>Caché inteligente</span>
                   </div>
                 </div>
-              ) : (
-                <div className="conversation">
-                  {turns.map((turn, index) => (
-                    <article key={turn.id} className="turn">
-                      <div className="turnquestion">
-                        <span className="userbadge">Tú</span>
-                        <div>
-                          <small>Pregunta {index + 1}</small>
-                          <p>{turn.question}</p>
+              </div>
+            ) : (
+              <div className="conversation">
+                {turns.map((turn, index) => (
+                  <article key={turn.id} className="turn">
+                    <div className="msg msg-user">
+                      <div className="msg-avatar user">Tú</div>
+                      <div className="msg-body">
+                        <div className="msg-meta">Pregunta {index + 1}</div>
+                        <div className="msg-text">{turn.question}</div>
+                      </div>
+                    </div>
+
+                    <div className="msg msg-assistant">
+                      <div className="msg-avatar bot"><BotIcon /></div>
+                      <div className="msg-body">
+                        <div className="msg-meta">Respuestas{currentProject ? ` · ${currentProject.name}` : ''}</div>
+                        <div className="grid">
+                          {turn.results.map(c => {
+                            const model = models.find(m => m.id === c.modelId);
+                            const mmeta = meta[c.modelId] || { color: '#6d5efc', bg: '#f1efff' };
+                            const statusLabel = c.status === 'loading' ? 'Cargando…' : c.status === 'stopped' ? 'Detenido' : c.status === 'error' ? 'Error' : (labels[c.source] || 'Respondido');
+                            return (
+                              <section key={c.modelId} className={`card ${c.status === 'loading' ? 'is-loading' : ''}`} style={{ '--accent': mmeta.color, '--accent-bg': mmeta.bg }}>
+                                <div className="cardhead">
+                                  <ModelMark id={c.modelId} name={model?.name} />
+                                  <div className="cardhead-text">
+                                    <strong>{model?.name || c.modelId}</strong>
+                                    <span className="model-sub">Modelo de IA</span>
+                                  </div>
+                                  <div className={`badge badge-${c.status} badge-source-${c.source || 'none'}`}>{statusLabel}</div>
+                                </div>
+                                {c.status === 'loading' ? (
+                                  <div className="loading-state">
+                                    <div className="spinner" style={{ borderColor: mmeta.color + '22', borderTopColor: mmeta.color }} />
+                                    <span>Generando respuesta…</span>
+                                  </div>
+                                ) : (
+                                  <div className="answer">{c.text}</div>
+                                )}
+                                {c.cachedAt && <small className="cache-note">Referencia guardada el {new Date(c.cachedAt).toLocaleString('es')}</small>}
+                                {c.notice && <p className="notice">{c.notice}</p>}
+                                {c.error && !c.notice && <p className="notice error-detail">Detalle: {c.error}</p>}
+                                <div className="card-actions">
+                                  <button className="secondary" disabled={busy} onClick={() => retry(turn.id, c.modelId, turn.question)}>Reintentar</button>
+                                </div>
+                              </section>
+                            );
+                          })}
                         </div>
                       </div>
-                      <div className="grid">
-                        {turn.results.map(c => {
-                          const model = models.find(m => m.id === c.modelId);
-                          const mmeta = meta[c.modelId] || { color: '#6d5efc', bg: '#f1efff' };
-                          const statusLabel = c.status === 'loading' ? 'Cargando…' : c.status === 'stopped' ? 'Detenido' : c.status === 'error' ? 'Error' : (labels[c.source] || 'Respondido');
-                          return (
-                            <section key={c.modelId} className={`card ${c.status === 'loading' ? 'is-loading' : ''}`} style={{ '--accent': mmeta.color, '--accent-bg': mmeta.bg }}>
-                              <div className="cardhead">
-                                <ModelMark id={c.modelId} name={model?.name} />
-                                <div className="cardhead-text">
-                                  <strong>{model?.name || c.modelId}</strong>
-                                  <span className="model-sub">Modelo de IA</span>
-                                </div>
-                              </div>
-                              <div className={`badge badge-${c.status} badge-source-${c.source || 'none'}`}>{statusLabel}</div>
-                              {c.status === 'loading' ? (
-                                <div className="loading-state">
-                                  <div className="spinner" style={{ borderColor: mmeta.color + '22', borderTopColor: mmeta.color }} />
-                                  <span>Generando respuesta…</span>
-                                </div>
-                              ) : (
-                                <div className="answer">{c.text}</div>
-                              )}
-                              {c.cachedAt && <small className="cache-note">Referencia guardada el {new Date(c.cachedAt).toLocaleString('es')}</small>}
-                              {c.notice && <p className="notice">{c.notice}</p>}
-                              {c.error && !c.notice && <p className="notice error-detail">Detalle: {c.error}</p>}
-                              <div className="card-actions">
-                                <button className="secondary" disabled={busy} onClick={() => retry(turn.id, c.modelId, turn.question)}>Reintentar</button>
-                              </div>
-                            </section>
-                          );
-                        })}
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </section>
+                    </div>
+                  </article>
+                ))}
+                <div ref={bottomRef} />
+              </div>
+            )}
           </div>
 
-          <footer>Las preguntas pueden guardarse para mejorar los tiempos de respuesta (caché). {!user && <button className="inline-link" onClick={() => { setAuthMode('register'); setAuthOpen(true); }}>Inicia sesión para guardar tu historial.</button>}</footer>
+          <div className="composer-wrap">
+            {error && <div className="alert composer-alert" role="alert">{error}</div>}
+            {connection !== 'ready' && (
+              <div className="connection composer-connection" role="status">
+                {connection === 'loading' ? 'Buscando modelos…' : connection === 'empty' ? 'La API respondió, pero no tiene modelos habilitados.' : 'No se pudo conectar con la API.'}
+                {connection !== 'loading' && <button type="button" onClick={() => setAttempt(x => x + 1)}>Volver a intentar</button>}
+              </div>
+            )}
+            <div className="composer">
+              <div className="composer-controls">
+                <div className="seg small">
+                  {[['single', 'Individual'], ['parallel', 'Paralelo']].map(([v, n]) => (
+                    <button type="button" key={v} className={mode === v ? 'chosen' : ''} aria-pressed={mode === v} onClick={() => changeMode(v)}>{n}</button>
+                  ))}
+                </div>
+                <div className="composer-models" aria-label="Modelos">
+                  {models.map(m => {
+                    const mmeta = meta[m.id] || { color: '#6d5efc' };
+                    const on = selected.includes(m.id);
+                    return (
+                      <button type="button" key={m.id} aria-pressed={on} className={on ? 'chip selected' : 'chip'} style={on ? { borderColor: mmeta.color + '66', background: mmeta.color + '10', color: mmeta.color } : {}} onClick={() => toggle(m.id)} title={m.name}>
+                        <span className="dot" style={on ? { background: mmeta.color } : {}} />
+                        {m.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="composer-input-row">
+                <textarea
+                  ref={composerRef}
+                  id="question"
+                  value={question}
+                  maxLength={8000}
+                  onChange={e => setQuestion(e.target.value)}
+                  onKeyDown={onComposerKeyDown}
+                  placeholder={currentProject ? `Escribe tu pregunta para "${currentProject.name}"...` : 'Escribe tu pregunta aquí...'}
+                  rows="1"
+                />
+                {busy ? (
+                  <button className="send-btn stop" type="button" onClick={stop} aria-label="Detener" title="Detener"><StopIcon /></button>
+                ) : (
+                  <button className="send-btn" type="button" onClick={() => ask()} disabled={connection !== 'ready' || !question.trim()} aria-label="Enviar" title="Enviar"><SendIcon /></button>
+                )}
+              </div>
+              <div className="composer-foot">
+                <span>{mode === 'parallel' ? 'Se consultarán los modelos seleccionados en paralelo.' : 'Se consultará el modelo seleccionado.'} Enter para enviar, Shift+Enter para salto de línea.</span>
+              </div>
+            </div>
+            <footer className="chat-footer">Las preguntas pueden guardarse en caché para mejorar los tiempos de respuesta. {!user && <button className="inline-link" onClick={() => { setAuthMode('register'); setAuthOpen(true); }}>Inicia sesión para guardar tu historial.</button>}</footer>
+          </div>
         </main>
       </div>
 
