@@ -242,7 +242,8 @@ async function callModel(model, question, extra='') {
             { role: 'user', content: question }
           ],
           temperature: 0.5,
-          max_tokens: maxTokens
+          max_tokens: maxTokens,
+          ...((groq || openai) ? {} : { reasoning: { effort: 'low', exclude: true } })
         })
       });
       if (!response.ok) {
@@ -255,10 +256,10 @@ async function callModel(model, question, extra='') {
       const text = (Array.isArray(raw)
         ? raw.map(p => (typeof p === 'string' ? p : (p?.text || p?.content || ''))).join('')
         : (raw || choice?.text || '')
-      ).toString().trim() || (choice?.message?.reasoning || choice?.message?.reasoning_content || '').toString().trim();
+      ).toString().trim();
       if (!text) {
         const reason = choice?.finish_reason ? ` (finish_reason: ${choice.finish_reason})` : '';
-        throw new Error('Respuesta vacía del modelo' + reason);
+        throw new Error('El modelo no devolvió texto útil' + reason + '. Reintenta o cambia de modelo.');
       }
       return text;
     }
