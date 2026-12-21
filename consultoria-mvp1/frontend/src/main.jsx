@@ -28,6 +28,9 @@ function BotIcon() {
 function ChatIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M20 11a8 8 0 0 1-8 8H7l-4 3 1-6a8 8 0 1 1 16-5Z" strokeLinejoin="round"/></svg>;
 }
+function MenuIcon() {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" strokeLinecap="round"/></svg>;
+}
 function PlusIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 5v14M5 12h14" strokeLinecap="round"/></svg>;
 }
@@ -91,6 +94,7 @@ function App() {
   const [question, setQuestion] = useState('');
   const [turns, setTurns] = useState([]);
   const [screen, setScreen] = useState('landing');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [connection, setConnection] = useState('loading');
@@ -198,6 +202,7 @@ function App() {
     }
     setTurns(nextTurns);
     setScreen('chat');
+    setSidebarOpen(false);
   }
 
   function openProjectModal(project = null) {
@@ -238,6 +243,7 @@ function App() {
     setChatId(null);
     setTurns([]);
     setError('');
+    setSidebarOpen(false);
     loadChats(project?.id || null);
   }
 
@@ -303,9 +309,9 @@ function App() {
   }
 
   function stop() { active.current?.abort(); }
-  function reset() { if (active.current) { active.current.abort(); active.current = null; } setBusy(false); setQuestion(''); setTurns([]); setError(''); setChatId(null); }
+  function reset() { if (active.current) { active.current.abort(); active.current = null; } setBusy(false); setQuestion(''); setTurns([]); setError(''); setChatId(null); setSidebarOpen(false); }
   function retry(turnId, id, q) { ask([id], q, true, 'single', turnId); }
-  function goHome() { setScreen('landing'); }
+  function goHome() { setScreen('landing'); setSidebarOpen(false); }
   function onComposerKeyDown(e) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!busy) ask(); }
   }
@@ -352,6 +358,7 @@ function App() {
   return (
     <div className="app">
       <header className="topbar">
+        <button className="menu-btn" aria-label="Abrir menú" onClick={() => setSidebarOpen(true)}><MenuIcon /></button>
         <div className="brand brand-link" role="button" tabIndex={0} onClick={goHome} onKeyDown={e => e.key === 'Enter' && goHome()}>
           <span className="brandmark" aria-hidden="true"><BotIcon /></span><span>ConsultorIA</span>
         </div>
@@ -369,7 +376,8 @@ function App() {
       </header>
 
       <div className="workspace">
-        <aside className="sidebar" aria-label="Navegación">
+        <aside className={sidebarOpen ? 'sidebar mobile-open' : 'sidebar'} aria-label="Navegación">
+          <button className="sidebar-close" aria-label="Cerrar menú" onClick={() => setSidebarOpen(false)}>×</button>
           <div className="sidebar-top">
             <button className="new-chat-btn" onClick={reset}><PlusIcon /> Nuevo chat</button>
           </div>
@@ -424,6 +432,7 @@ function App() {
             <div className="sidebar-brand"><span className="brandmark mini"><BotIcon /></span><span>ConsultorIA</span></div>
           </div>
         </aside>
+        <div className={sidebarOpen ? 'sidebar-backdrop visible' : 'sidebar-backdrop'} onClick={() => setSidebarOpen(false)} aria-hidden="true" />
 
         <main className="chat-shell">
           <div className="chat-top">
