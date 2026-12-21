@@ -22,7 +22,7 @@ package.json
 Variables de IA (opcional según proveedor, el modelo aparece solo si su key existe):
 - `GROQ_API_KEY` (opcional `GROQ_MODEL`)
 - `OPENROUTER_API_KEY` (opcional `OPENROUTER_MODEL`)
-- `GEMINI_API_KEY` para Gemini (opcional `GEMINI_MODEL`, por defecto `gemini-2.5-flash-lite`)
+- `GEMINI_API_KEY` para Gemini (opcional `GEMINI_MODEL`, por defecto `gemini-3.5-flash-lite`)
 - `ChatGPT (gratis vía OpenRouter)`: se habilita automáticamente si ya tienes `OPENROUTER_API_KEY`. Usa un modelo GPT-OSS free por defecto (`OPENROUTER_CHATGPT_MODEL=openai/gpt-oss-20b:free`). No requiere `OPENAI_API_KEY` ni cobro de OpenAI.
 - `OPENAI_API_KEY` (opcional, solo si quieres la API oficial de OpenAI/ChatGPT y aceptas posible cobro; `OPENAI_MODEL` por defecto `gpt-4o-mini`)
 
