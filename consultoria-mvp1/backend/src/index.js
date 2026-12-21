@@ -199,7 +199,8 @@ async function checkLimit(visitorId) {
 }
 async function callModel(model, question, extra='') {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Number(process.env.REQUEST_TIMEOUT_MS || 30000));
+  const timeoutMs = Number(process.env.REQUEST_TIMEOUT_MS || 45000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const reference = extra ? `Usa esta respuesta previa solo como referencia y redacta una respuesta útil, corregida y autónoma.\n\nReferencia:\n${extra}\n\n` : '';
   const prompt = reference + question;
   const maxTokens = Math.min(Math.max(Number(process.env.MAX_RESPONSE_TOKENS || 700), 120), 4000);
@@ -278,6 +279,9 @@ async function callModel(model, question, extra='') {
     }
 
     throw new Error(`Proveedor no soportado: ${model.provider}`);
+  } catch (err) {
+    if (err?.name === 'AbortError') throw new Error(`La consulta tardó demasiado y se canceló (${Math.round(timeoutMs/1000)}s).`);
+    throw err;
   } finally {
     clearTimeout(timer);
   }
