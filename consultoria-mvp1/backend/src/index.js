@@ -202,6 +202,8 @@ async function callModel(model, question, extra='') {
   const timer = setTimeout(() => controller.abort(), Number(process.env.REQUEST_TIMEOUT_MS || 30000));
   const reference = extra ? `Usa esta respuesta previa solo como referencia y redacta una respuesta útil, corregida y autónoma.\n\nReferencia:\n${extra}\n\n` : '';
   const prompt = reference + question;
+  const maxTokens = Math.min(Math.max(Number(process.env.MAX_RESPONSE_TOKENS || 700), 120), 4000);
+  const brevity = 'Responde en español de forma clara y breve. Ve al punto y evita texto innecesario; solo da más detalle si el usuario lo pide.';
   try {
     if (model.provider === 'groq' || model.provider === 'openrouter' || model.provider === 'openrouter_chatgpt' || model.provider === 'openai') {
       const groq = model.provider === 'groq';
@@ -235,10 +237,11 @@ async function callModel(model, question, extra='') {
         body: JSON.stringify({
           model: modelName,
           messages: [
-            ...(extra ? [{ role: 'system', content: `Usa esta respuesta previa solo como referencia y redacta una respuesta útil, corregida y autónoma.\n\nReferencia:\n${extra}` }] : []),
+            { role: 'system', content: brevity + (extra ? `\n\nUsa esta respuesta previa solo como referencia y redacta una respuesta útil, corregida y autónoma.\n\nReferencia:\n${extra}` : '') },
             { role: 'user', content: question }
           ],
-          temperature: 0.7
+          temperature: 0.5,
+          max_tokens: maxTokens
         })
       });
       if (!response.ok) {
@@ -259,8 +262,9 @@ async function callModel(model, question, extra='') {
         signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          systemInstruction: { parts: [{ text: brevity }] },
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.7 }
+          generationConfig: { temperature: 0.5, maxOutputTokens: maxTokens }
         })
       });
       if (!response.ok) {
