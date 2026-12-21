@@ -38,6 +38,8 @@ Ajustes opcionales de consumo/respuesta:
 9. Abre la URL principal de Render. La interfaz debe aparecer allí. Comprueba también `/health` y `/api/models`.
 10. Crea una cuenta desde el botón de la interfaz, consulta un modelo y verifica que el chat aparezca en la lista lateral.
 
+Archivos por proyecto: abre un proyecto desde el lápiz ✎ y usa “Archivos del proyecto”. Acepta PDF, Word (.docx), TXT, MD y CSV (máx. 10 MB por archivo). El texto se extrae en el navegador y se guarda en Neon; ese texto se envía como contexto en las consultas del proyecto. Los PDF escaneados sin texto legible no se pueden procesar.
+
 Vercel ya no es necesario para esta publicación. Mantén el despliegue anterior hasta comprobar que Render funciona.
 
 ## Desarrollo local

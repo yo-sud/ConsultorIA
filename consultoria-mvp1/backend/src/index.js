@@ -9,7 +9,7 @@ const app = express();
 const port = Number(process.env.PORT || 3001);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_URL?.includes('localhost') ? false : { rejectUnauthorized: false } });
 app.use(cors({ origin: (process.env.CORS_ORIGIN || 'http://localhost:5173').split(',').map(x => x.trim()) }));
-app.use(express.json({ limit: '64kb' }));
+app.use(express.json({ limit: '2mb' }));
 const models = [
   ...(process.env.GROQ_API_KEY ? [{ id: 'groq', name: 'Groq', provider: 'groq' }] : []),
   ...(process.env.OPENROUTER_API_KEY ? [{ id: 'openrouter', name: 'OpenRouter', provider: 'openrouter' }] : []),
@@ -36,6 +36,14 @@ async function initDb() {
   CREATE TABLE IF NOT EXISTS projects (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL, instructions TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS project_files (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    filename TEXT NOT NULL, mime_type TEXT NOT NULL DEFAULT '',
+    size_bytes INT NOT NULL DEFAULT 0, content_text TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
   );
   CREATE TABLE IF NOT EXISTS chats (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -139,6 +147,25 @@ app.patch('/api/projects/:id', requireUser, async (req, res) => {
 });
 app.delete('/api/projects/:id', requireUser, async (req, res) => {
   await pool.query('DELETE FROM projects WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
+  res.json({ ok: true });
+});
+app.get('/api/projects/:id/files', requireUser, async (req, res) => {
+  const own = await pool.query('SELECT id FROM projects WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
+  if (!own.rowCount) return res.status(404).json({ error: 'Proyecto no encontrado.' });
+  const result = await pool.query('SELECT id,filename,mime_type,size_bytes,created_at, length(content_text) AS chars FROM project_files WHERE project_id=$1 ORDER BY created_at DESC', [req.params.id]);
+  res.json({ files: result.rows });
+});
+app.post('/api/projects/:id/files', requireUser, async (req, res) => {
+  const own = await pool.query('SELECT id FROM projects WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
+  if (!own.rowCount) return res.status(404).json({ error: 'Proyecto no encontrado.' });
+  const filename = String(req.body?.filename || '').trim().slice(0, 180);
+  const content = String(req.body?.content || '').slice(0, 400000);
+  if (!filename || !content.trim()) return res.status(400).json({ error: 'El archivo no contiene texto util.' });
+  const result = await pool.query('INSERT INTO project_files(project_id,user_id,filename,mime_type,size_bytes,content_text) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,filename,mime_type,size_bytes,created_at,length(content_text) AS chars', [req.params.id, req.userId, filename, String(req.body?.mimeType || '').slice(0, 100), Math.max(0, Number(req.body?.size) || 0), content]);
+  res.status(201).json({ file: result.rows[0] });
+});
+app.delete('/api/projects/:id/files/:fileId', requireUser, async (req, res) => {
+  await pool.query('DELETE FROM project_files WHERE id=$1 AND project_id=$2 AND user_id=$3', [req.params.fileId, req.params.id, req.userId]);
   res.json({ ok: true });
 });
 app.get('/api/chats', requireUser, async (req, res) => {
@@ -345,6 +372,9 @@ app.post(['/api/ask','/api/ask/stream'], async (req,res)=>{
     if (uid) {
       const pr = await pool.query('SELECT instructions FROM projects WHERE id=$1 AND user_id=$2', [projectId, uid]);
       projectInstructions = String(pr.rows[0]?.instructions || '').trim().slice(0, 4000);
+      const fileRows = await pool.query('SELECT filename,content_text FROM project_files WHERE project_id=$1 AND user_id=$2 ORDER BY created_at LIMIT 20', [projectId, uid]);
+      const fileContext = fileRows.rows.map(f => `[Archivo: ${f.filename}]\n${f.content_text}`).join('\n\n').slice(0, 12000);
+      projectInstructions = [projectInstructions, fileContext].filter(Boolean).join('\n\n').slice(0, 16000);
     }
   }
   if (new Set(modelIds).size!==modelIds.length || modelIds.some(id=>!models.some(m=>m.id===id))) return res.status(400).json({error:'Uno o más modelos no están habilitados.'});

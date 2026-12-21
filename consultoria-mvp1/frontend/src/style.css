@@ -335,6 +335,12 @@ p { margin: 0; }
 .auth-close { position: absolute; right: 14px; top: 12px; border: 0; background: transparent; font-size: 1.7rem; color: #777; width: 36px; height: 36px; border-radius: 8px; padding: 0; }
 .auth-close:hover { background: #f5f4f8; color: #333; }
 .auth-switch { display: block; margin: 18px auto 0; border: 0; background: none; color: var(--purple-dark); text-decoration: underline; text-underline-offset: 3px; font-size: .88rem; }
+.project-files { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid #e6e2ef; }
+.project-files input[type="file"] { font-size: .82rem; max-width: 100%; }
+.file-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 160px; overflow: auto; }
+.file-list li { display: flex; align-items: center; gap: 8px; background: #f6f4fb; border: 1px solid #e6e1f2; border-radius: 9px; padding: 7px 9px; }
+.file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .84rem; color: #3a3550; font-weight: 600; }
+.file-list small { color: #7a7890; font-size: .72rem; white-space: nowrap; }
 
 @media (max-width: 900px) {
   .topbar { justify-content: flex-start; padding: 0 12px; gap: 10px; }

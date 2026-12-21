@@ -114,6 +114,9 @@ function App() {
   const [projectInstructions, setProjectInstructions] = useState('');
   const [editingProjectId, setEditingProjectId] = useState(null);
   const [projectError, setProjectError] = useState('');
+  const [projectFiles, setProjectFiles] = useState([]);
+  const [fileError, setFileError] = useState('');
+  const [fileBusy, setFileBusy] = useState(false);
   const active = useRef(null);
   const lastMode = useRef('single');
   const bottomRef = useRef(null);
@@ -210,7 +213,74 @@ function App() {
     setProjectName(project?.name || '');
     setProjectInstructions(project?.instructions || '');
     setProjectError('');
+    setFileError('');
     setProjectModal(true);
+    if (project?.id) loadProjectFiles(project.id); else setProjectFiles([]);
+  }
+
+  async function loadProjectFiles(projectId) {
+    try {
+      const r = await fetch(`${api}/api/projects/${projectId}/files`);
+      const d = await r.json();
+      setProjectFiles(Array.isArray(d.files) ? d.files : []);
+    } catch { setProjectFiles([]); }
+  }
+
+  async function uploadProjectFiles(e) {
+    const picked = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!picked.length || !editingProjectId) return;
+    setFileBusy(true);
+    setFileError('');
+    let saved = 0;
+    for (const file of picked) {
+      try {
+        if (file.size > 10 * 1024 * 1024) throw Error(`${file.name}: máximo 10 MB.`);
+        const buffer = await file.arrayBuffer();
+        const lower = file.name.toLowerCase();
+        let text = '';
+        if (lower.endsWith('.pdf')) {
+          const [pdfjs, workerUrl] = await Promise.all([
+            import('pdfjs-dist'),
+            import('pdfjs-dist/build/pdf.worker.min.mjs?url')
+          ]);
+          pdfjs.GlobalWorkerOptions.workerSrc = workerUrl.default;
+          const doc = await pdfjs.getDocument({ data: new Uint8Array(buffer) }).promise;
+          const pages = [];
+          for (let i = 1; i <= doc.numPages; i++) {
+            const page = await doc.getPage(i);
+            const content = await page.getTextContent();
+            pages.push(content.items.map(item => item.str || '').join(' '));
+          }
+          text = pages.join('\n');
+        } else if (lower.endsWith('.docx')) {
+          const mammoth = (await import('mammoth')).default;
+          const result = await mammoth.extractRawText({ arrayBuffer: buffer });
+          text = result.value || '';
+        } else if (/\.(txt|md|csv)$/.test(lower)) {
+          text = new TextDecoder().decode(buffer);
+        } else {
+          throw Error(`${file.name}: formato no soportado (usa PDF, DOCX, TXT, MD o CSV).`);
+        }
+        if (!text.trim()) throw Error(`${file.name}: no se pudo extraer texto (¿es un escaneo?).`);
+        const r = await fetch(`${api}/api/projects/${editingProjectId}/files`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: file.name, mimeType: file.type, size: file.size, content: text })
+        });
+        const d = await r.json();
+        if (!r.ok) throw Error(d.error || `No se pudo guardar ${file.name}.`);
+        saved++;
+      } catch (err) { setFileError(err.message); }
+    }
+    setFileBusy(false);
+    await loadProjectFiles(editingProjectId);
+    if (saved) setFileError('');
+  }
+
+  async function deleteProjectFile(fileId) {
+    if (!editingProjectId || !confirm('¿Eliminar este archivo del proyecto?')) return;
+    await fetch(`${api}/api/projects/${editingProjectId}/files/${fileId}`, { method: 'DELETE' });
+    await loadProjectFiles(editingProjectId);
   }
 
   async function saveProject(e) {
@@ -613,6 +683,26 @@ function App() {
               <label>Instrucciones del proyecto (opcional)</label>
               <textarea value={projectInstructions} maxLength={4000} onChange={e => setProjectInstructions(e.target.value)} placeholder="Ej. Respóndeme en español, de forma breve y práctica..." rows="5" />
               <small>Estas instrucciones se enviarán como contexto en las consultas hechas dentro del proyecto.</small>
+              {editingProjectId && (
+                <div className="project-files">
+                  <label>Archivos del proyecto</label>
+                  <small>PDF, Word (.docx), TXT, MD o CSV. Se extrae el texto y se usa como contexto en las consultas del proyecto.</small>
+                  <input type="file" accept=".pdf,.docx,.txt,.md,.csv" multiple disabled={fileBusy} onChange={uploadProjectFiles} />
+                  {fileBusy && <small>Extrayendo texto…</small>}
+                  {projectFiles.length > 0 && (
+                    <ul className="file-list">
+                      {projectFiles.map(f => (
+                        <li key={f.id}>
+                          <span className="file-name" title={f.filename}>{f.filename}</span>
+                          <small>{Number(f.chars || 0).toLocaleString()} caracteres</small>
+                          <button type="button" className="icon-btn small danger" title="Eliminar archivo" onClick={() => deleteProjectFile(f.id)}>×</button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+              {fileError && <div className="alert">{fileError}</div>}
               {projectError && <div className="alert">{projectError}</div>}
               <button className="primary" type="submit">{editingProjectId ? 'Guardar cambios' : 'Crear proyecto'}</button>
             </form>
