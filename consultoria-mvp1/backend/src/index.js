@@ -250,8 +250,16 @@ async function callModel(model, question, extra='') {
         throw new Error(`HTTP ${response.status}: ${detail}`);
       }
       const data = await response.json();
-      const text = data.choices?.[0]?.message?.content?.trim();
-      if (!text) throw new Error('Respuesta vacía');
+      const choice = data.choices?.[0];
+      const raw = choice?.message?.content;
+      const text = (Array.isArray(raw)
+        ? raw.map(p => (typeof p === 'string' ? p : (p?.text || p?.content || ''))).join('')
+        : (raw || choice?.text || '')
+      ).toString().trim() || (choice?.message?.reasoning || choice?.message?.reasoning_content || '').toString().trim();
+      if (!text) {
+        const reason = choice?.finish_reason ? ` (finish_reason: ${choice.finish_reason})` : '';
+        throw new Error('Respuesta vacía del modelo' + reason);
+      }
       return text;
     }
 
@@ -273,8 +281,12 @@ async function callModel(model, question, extra='') {
         throw new Error(`HTTP ${response.status}: ${detail}`);
       }
       const data = await response.json();
-      const text = (data.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('').trim();
-      if (!text) throw new Error('Respuesta vacía');
+      const candidate = data.candidates?.[0];
+      const text = (candidate?.content?.parts || []).map(part => part.text || '').join('').trim();
+      if (!text) {
+        const reason = candidate?.finishReason ? ` (finishReason: ${candidate.finishReason})` : '';
+        throw new Error('Respuesta vacía del modelo' + reason);
+      }
       return text;
     }
 

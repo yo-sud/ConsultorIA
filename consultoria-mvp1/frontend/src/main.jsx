@@ -271,7 +271,7 @@ function App() {
         }
         const mr = await fetch(`${api}/api/chats/${activeChatId}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'user', content: q }) });
         if (!mr.ok) throw Error('No se guardó tu pregunta en el historial.');
-      } catch (e) { setError(`No se pudo guardar el chat: ${e.message}`); }
+      } catch (e) { setError(`No se pudo guardar el historial (conexión). Las respuestas se siguen mostrando. (${e.message})`); }
     }
     const turnId = targetTurnId || crypto.randomUUID();
     if (targetTurnId) setTurns(items => items.map(t => t.id === turnId ? { ...t, results: t.results.map(x => ids.includes(x.modelId) ? { ...x, status: 'loading', text: undefined } : x) } : t));
@@ -285,7 +285,7 @@ function App() {
         if (!line.trim() || active.current !== controller) return;
         const result = JSON.parse(line);
         setTurns(items => items.map(t => t.id === turnId ? { ...t, results: t.results.map(x => x.modelId === result.modelId ? result : x) } : t));
-        if (user && activeChatId && result.text) fetch(`${api}/api/chats/${activeChatId}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'assistant', modelId: result.modelId, content: result.text, source: result.source }) }).then(async r => { if (!r.ok) setError('La respuesta apareció, pero no se pudo guardar en el historial.'); await loadChats(currentProject?.id || null); }).catch(() => setError('La respuesta apareció, pero falló el guardado del historial.'));
+        if (user && activeChatId && result.text) fetch(`${api}/api/chats/${activeChatId}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'assistant', modelId: result.modelId, content: result.text, source: result.source }) }).then(async r => { if (!r.ok) setError('La respuesta se mostró, pero no se pudo guardar en el historial.'); await loadChats(currentProject?.id || null); }).catch(() => setError('La respuesta se mostró, pero falló la conexión al guardar el historial.'));
       }
       while (true) {
         const { value, done } = await reader.read();
