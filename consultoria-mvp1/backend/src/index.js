@@ -174,13 +174,17 @@ async function callModel(model, question, extra='') {
           ? 'https://api.openai.com/v1/chat/completions'
           : 'https://openrouter.ai/api/v1/chat/completions';
       const token = groq ? process.env.GROQ_API_KEY : openai ? process.env.OPENAI_API_KEY : process.env.OPENROUTER_API_KEY;
-      const modelName = groq
+      const rawModel = groq
         ? (process.env.GROQ_MODEL || 'openai/gpt-oss-120b')
         : openai
           ? (process.env.OPENAI_MODEL || 'gpt-4o-mini')
           : openrouterChatgpt
             ? (process.env.OPENROUTER_CHATGPT_MODEL || 'openai/gpt-oss-20b:free')
             : (process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free');
+      const looksLikeKey = /^sk-or-v1-|^sk-|^AIza|^gsk_/.test(rawModel);
+      const modelName = looksLikeKey
+        ? (openrouterChatgpt ? 'openai/gpt-oss-20b:free' : 'meta-llama/llama-3.3-70b-instruct:free')
+        : rawModel;
       const response = await fetch(url, {
         method: 'POST',
         signal: controller.signal,
@@ -209,7 +213,7 @@ async function callModel(model, question, extra='') {
     }
 
     if (model.provider === 'gemini') {
-      const modelName = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+      const modelName = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`;
       const response = await fetch(url, {
         method: 'POST',
@@ -243,15 +247,18 @@ async function resolveModel(model, question, mode, forceNew) {
     await cachePut(question,model.id,mode,text,'fresh');
     return {modelId:model.id,status:'ok',source:'fresh',text,cachedAt:null};
   } catch (err) {
-        const modelName = model.provider === 'groq'
+        const rawModelName = model.provider === 'groq'
       ? (process.env.GROQ_MODEL || 'openai/gpt-oss-120b')
       : model.provider === 'openai'
         ? (process.env.OPENAI_MODEL || 'gpt-4o-mini')
         : model.provider === 'openrouter_chatgpt'
           ? (process.env.OPENROUTER_CHATGPT_MODEL || 'openai/gpt-oss-20b:free')
           : model.provider === 'gemini'
-            ? (process.env.GEMINI_MODEL || 'gemini-2.0-flash')
+            ? (process.env.GEMINI_MODEL || 'gemini-2.5-flash')
             : (process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free');
+    const modelName = /^sk-or-v1-|^sk-|^AIza|^gsk_/.test(rawModelName)
+      ? (model.provider === 'openrouter_chatgpt' ? 'openai/gpt-oss-20b:free' : 'meta-llama/llama-3.3-70b-instruct:free')
+      : rawModelName;
     console.error('[AI_PROVIDER_ERROR]', JSON.stringify({ provider: model.provider, model: model.id, modelName, message: err.message }));
     if (!cached) return {modelId:model.id,status:'error',source:null,text:'Este modelo no está disponible y no hay una respuesta guardada para esta pregunta.',error:err.message,notice:`Detalle: ${err.message.slice(0,180)}`};
     const alternate=models.find(m=>m.id!==model.id);
@@ -295,6 +302,7 @@ const frontendDirectory = fileURLToPath(new URL('../../frontend/dist/', import.m
 app.use(express.static(frontendDirectory));
 
 initDb().then(()=>app.listen(port,()=>console.log(`API lista en :${port}`))).catch(err=>{console.error('No se pudo conectar a PostgreSQL',err);process.exit(1)});
+
 
 
 
