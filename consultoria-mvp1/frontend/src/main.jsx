@@ -34,6 +34,9 @@ function PlusIcon() {
 function SendIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z" strokeLinecap="round" strokeLinejoin="round"/></svg>;
 }
+function FolderIcon() {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" strokeLinejoin="round"/></svg>;
+}
 function ModelMark({ id, name }) {
   const m = meta[id] || { color: '#6d5efc', bg: '#f1efff', letter: (name || '?').slice(0, 2).toUpperCase() };
   return <span className="logo" style={{ color: m.color, background: m.bg, borderColor: m.color + '33' }}>{m.letter}</span>;
@@ -58,6 +61,13 @@ function App() {
   const [authMessage, setAuthMessage] = useState('');
   const [savedChats, setSavedChats] = useState([]);
   const [chatId, setChatId] = useState(null);
+  const [projects, setProjects] = useState([]);
+  const [currentProject, setCurrentProject] = useState(null);
+  const [projectModal, setProjectModal] = useState(false);
+  const [projectName, setProjectName] = useState('');
+  const [projectInstructions, setProjectInstructions] = useState('');
+  const [editingProjectId, setEditingProjectId] = useState(null);
+  const [projectError, setProjectError] = useState('');
   const active = useRef(null);
   const lastQuestion = useRef('');
   const lastMode = useRef('single');
@@ -79,12 +89,24 @@ function App() {
   }, [attempt]);
 
   useEffect(() => {
-    fetch(`${api}/api/auth/me`).then(r => r.json()).then(d => { setUser(d.user); if (d.user) loadChats(); }).catch(() => {});
+    fetch(`${api}/api/auth/me`).then(r => r.json()).then(d => {
+      setUser(d.user);
+      if (d.user) { loadProjects(); loadChats(null); }
+    }).catch(() => {});
   }, []);
 
-  async function loadChats() {
+  async function loadProjects() {
     try {
-      const r = await fetch(`${api}/api/chats`);
+      const r = await fetch(`${api}/api/projects`);
+      if (r.ok) setProjects((await r.json()).projects || []);
+      else if (r.status === 401) { setUser(null); setProjects([]); }
+    } catch {}
+  }
+
+  async function loadChats(projectId = currentProject?.id || null) {
+    try {
+      const url = projectId ? `${api}/api/chats?projectId=${encodeURIComponent(projectId)}` : `${api}/api/chats`;
+      const r = await fetch(url);
       if (r.ok) setSavedChats((await r.json()).chats || []);
       else if (r.status === 401) { setUser(null); setSavedChats([]); }
     } catch {}
@@ -101,13 +123,14 @@ function App() {
       setAuthOpen(false);
       setAuthPassword('');
       setScreen('chat');
-      await loadChats();
+      await loadProjects();
+      await loadChats(null);
     } catch (e) { setAuthMessage(e.message); }
   }
 
   async function signOut() {
     await fetch(`${api}/api/auth/logout`, { method: 'POST' });
-    setUser(null); setSavedChats([]); setChatId(null); setTurns([]);
+    setUser(null); setSavedChats([]); setProjects([]); setCurrentProject(null); setChatId(null); setTurns([]);
   }
 
   async function openSavedChat(id) {
@@ -115,6 +138,8 @@ function App() {
     if (!r.ok) return;
     const d = await r.json();
     setChatId(id);
+    const proj = projects.find(p => p.id === d.chat?.project_id) || null;
+    if (d.chat?.project_id) setCurrentProject(proj);
     setTurns([]);
     for (let i = 0; i < d.messages.length;) {
       const q = d.messages[i++];
@@ -127,6 +152,47 @@ function App() {
       setTurns(t => [...t, { id: crypto.randomUUID(), question: q.content, results: group }]);
     }
     setScreen('chat');
+  }
+
+  function openProjectModal(project = null) {
+    setEditingProjectId(project?.id || null);
+    setProjectName(project?.name || '');
+    setProjectInstructions(project?.instructions || '');
+    setProjectError('');
+    setProjectModal(true);
+  }
+
+  async function saveProject(e) {
+    e.preventDefault();
+    setProjectError('');
+    const payload = { name: projectName.trim(), instructions: projectInstructions.trim() };
+    if (!payload.name) { setProjectError('Escribe un nombre para el proyecto.'); return; }
+    try {
+      const url = editingProjectId ? `${api}/api/projects/${editingProjectId}` : `${api}/api/projects`;
+      const method = editingProjectId ? 'PATCH' : 'POST';
+      const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const d = await r.json();
+      if (!r.ok) throw Error(d.error || 'No se pudo guardar el proyecto.');
+      setProjectModal(false);
+      await loadProjects();
+      if (!editingProjectId) { setCurrentProject(d.project); await loadChats(d.project.id); setChatId(null); setTurns([]); }
+      else if (currentProject?.id === editingProjectId) { setCurrentProject(d.project); }
+    } catch (err) { setProjectError(err.message); }
+  }
+
+  async function removeProject(id) {
+    if (!confirm('¿Eliminar este proyecto? Los chats se conservarán, pero sin carpeta.')) return;
+    await fetch(`${api}/api/projects/${id}`, { method: 'DELETE' });
+    if (currentProject?.id === id) { setCurrentProject(null); await loadChats(null); } else { await loadChats(currentProject?.id || null); }
+    await loadProjects();
+  }
+
+  function selectProject(project) {
+    setCurrentProject(project);
+    setChatId(null);
+    setTurns([]);
+    setError('');
+    loadChats(project?.id || null);
   }
 
   function changeMode(next) {
@@ -151,12 +217,12 @@ function App() {
     if (user && !forceNew) {
       try {
         if (!activeChatId) {
-          const cr = await fetch(`${api}/api/chats`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: q.slice(0, 80) }) });
+          const cr = await fetch(`${api}/api/chats`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: q.slice(0, 80), projectId: currentProject?.id || null }) });
           const cd = await cr.json();
           if (!cr.ok) throw Error(cd.error || 'No se pudo crear el chat.');
           activeChatId = cd.chat.id;
           setChatId(activeChatId);
-          await loadChats();
+          await loadChats(currentProject?.id || null);
         }
         const mr = await fetch(`${api}/api/chats/${activeChatId}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'user', content: q }) });
         if (!mr.ok) throw Error('No se guardó tu pregunta en el historial.');
@@ -166,7 +232,7 @@ function App() {
     if (targetTurnId) setTurns(items => items.map(t => t.id === turnId ? { ...t, results: t.results.map(x => ids.includes(x.modelId) ? { ...x, status: 'loading', text: undefined } : x) } : t));
     else setTurns(items => [...items, { id: turnId, question: q, results: ids.map(id => ({ modelId: id, status: 'loading' })) }]);
     try {
-      const response = await fetch(`${api}/api/ask/stream`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal, body: JSON.stringify({ visitorId: visitorId(), question: q, mode: requestMode, modelIds: ids, forceNew, cacheMode: lastMode.current }) });
+      const response = await fetch(`${api}/api/ask/stream`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal, body: JSON.stringify({ visitorId: visitorId(), question: q, mode: requestMode, modelIds: ids, forceNew, cacheMode: lastMode.current, projectId: currentProject?.id || null }) });
       if (!response.ok) { const data = await response.json(); throw Error(data.error || 'Error de consulta.'); }
       const reader = response.body.getReader(), decoder = new TextDecoder();
       let buffer = '';
@@ -174,7 +240,7 @@ function App() {
         if (!line.trim() || active.current !== controller) return;
         const result = JSON.parse(line);
         setTurns(items => items.map(t => t.id === turnId ? { ...t, results: t.results.map(x => x.modelId === result.modelId ? result : x) } : t));
-        if (user && activeChatId && result.text) fetch(`${api}/api/chats/${activeChatId}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'assistant', modelId: result.modelId, content: result.text, source: result.source }) }).then(async r => { if (!r.ok) setError('La respuesta apareció, pero no se pudo guardar en el historial.'); await loadChats(); }).catch(() => setError('La respuesta apareció, pero falló el guardado del historial.'));
+        if (user && activeChatId && result.text) fetch(`${api}/api/chats/${activeChatId}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'assistant', modelId: result.modelId, content: result.text, source: result.source }) }).then(async r => { if (!r.ok) setError('La respuesta apareció, pero no se pudo guardar en el historial.'); await loadChats(currentProject?.id || null); }).catch(() => setError('La respuesta apareció, pero falló el guardado del historial.'));
       }
       while (true) {
         const { value, done } = await reader.read();
@@ -194,6 +260,7 @@ function App() {
   function stop() { active.current?.abort(); }
   function reset() { if (active.current) { active.current.abort(); active.current = null; } setBusy(false); setQuestion(''); setTurns([]); setError(''); setChatId(null); }
   function retry(turnId, id, q) { ask([id], q, true, 'single', turnId); }
+  function goHome() { setScreen('landing'); }
 
   if (screen === 'landing') return (
     <div className="landing">
@@ -208,15 +275,15 @@ function App() {
         <div className="hero-copy">
           <span className="hero-kicker">GROQ · OPENROUTER · CHATGPT · GEMINI</span>
           <h1>Una pregunta.<br /><em>Varias perspectivas.</em></h1>
-          <p>Consulta varios modelos de inteligencia artificial en un solo lugar. Pregunta a uno o compara respuestas en paralelo, sin complicarte.</p>
+          <p>Consulta varios modelos de inteligencia artificial en un solo lugar. Organiza tus conversaciones por proyectos y compara respuestas en paralelo.</p>
           <div className="hero-cta">
             <button className="primary" onClick={() => setScreen('chat')}>Ir al consultor</button>
-            <button className="hero-account" onClick={() => { setScreen('chat'); setAuthMode('register'); setAuthOpen(true); }}>Crear una cuenta para guardar mi historial</button>
+            <button className="hero-account" onClick={() => { setScreen('chat'); setAuthMode('register'); setAuthOpen(true); }}>Crear una cuenta para guardar proyectos e historial</button>
           </div>
           <div className="hero-points">
             <span>Comparación en paralelo</span>
-            <span>Respuestas con caché</span>
-            <span>Sin iniciar sesión para usar</span>
+            <span>Proyectos con instrucciones</span>
+            <span>Caché inteligente</span>
           </div>
         </div>
         <div className="hero-preview">
@@ -232,10 +299,12 @@ function App() {
     </div>
   );
 
+  const visibleChats = savedChats;
+
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand brand-link" role="button" tabIndex={0} onClick={() => setScreen('landing')} onKeyDown={e => e.key === 'Enter' && setScreen('landing')}>
+        <div className="brand brand-link" role="button" tabIndex={0} onClick={goHome} onKeyDown={e => e.key === 'Enter' && goHome()}>
           <span className="brandmark" aria-hidden="true"><BotIcon /></span><span>ConsultorIA</span>
         </div>
         <div className="top-actions">
@@ -252,31 +321,76 @@ function App() {
       </header>
 
       <div className="workspace">
-        <aside className="rail" aria-label="Acciones">
-          <button className="railactive" title="Consultas" aria-label="Consultas"><ChatIcon /></button>
-          <button title="Nuevo chat" aria-label="Nuevo chat" onClick={reset}><PlusIcon /></button>
-          {user && (
-            <nav className="saved-chat-list">
-              <strong>HISTORIAL</strong>
-              {savedChats.length === 0 && <small>Tus chats guardados aparecerán aquí.</small>}
-              {savedChats.map(c => (
-                <button key={c.id} className={chatId === c.id ? 'history-active' : ''} title={c.title} onClick={() => openSavedChat(c.id)}>
-                  <span className="history-dot" aria-hidden="true" />
-                  <span className="history-title">{c.title.slice(0, 80)}</span>
+        <aside className="sidebar" aria-label="Navegación">
+          <div className="sidebar-top">
+            <button className="new-chat-btn" onClick={reset}><PlusIcon /> Nuevo chat</button>
+          </div>
+
+          <div className="sidebar-section">
+            <div className="sidebar-section-head">
+              <span className="sidebar-title"><FolderIcon /> Proyectos</span>
+              {user && <button className="icon-btn" title="Nuevo proyecto" aria-label="Nuevo proyecto" onClick={() => openProjectModal(null)}><PlusIcon /></button>}
+            </div>
+            {!user ? (
+              <div className="sidebar-note">Inicia sesión para crear proyectos y guardar tu historial.</div>
+            ) : (
+              <div className="project-list">
+                <button className={!currentProject ? 'nav-item active' : 'nav-item'} onClick={() => selectProject(null)}>
+                  <span className="nav-dot" /> <span className="nav-label">Todos los chats</span>
                 </button>
-              ))}
-            </nav>
-          )}
+                {projects.length === 0 && <div className="sidebar-note subtle">Crea un proyecto para agrupar chats e instrucciones.</div>}
+                {projects.map(p => (
+                  <div key={p.id} className={currentProject?.id === p.id ? 'project-row active' : 'project-row'}>
+                    <button className="nav-item project-name-btn" onClick={() => selectProject(p)} title={p.name}>
+                      <span className="nav-dot" /> <span className="nav-label">{p.name}</span>
+                    </button>
+                    <div className="project-actions">
+                      <button className="icon-btn small" title="Editar proyecto" onClick={() => openProjectModal(p)}>✎</button>
+                      <button className="icon-btn small danger" title="Eliminar proyecto" onClick={() => removeProject(p.id)}>×</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="sidebar-section grow">
+            <div className="sidebar-section-head">
+              <span className="sidebar-title"><ChatIcon /> Chats</span>
+            </div>
+            {!user ? (
+              <div className="sidebar-note subtle">Tus conversaciones aparecerán aquí cuando inicies sesión.</div>
+            ) : (
+              <div className="chat-list">
+                {visibleChats.length === 0 && <div className="sidebar-note subtle">No hay chats en esta vista.</div>}
+                {visibleChats.map(c => (
+                  <button key={c.id} className={chatId === c.id ? 'nav-item active' : 'nav-item'} title={c.title} onClick={() => openSavedChat(c.id)}>
+                    <span className="nav-dot" /> <span className="nav-label">{c.title.slice(0, 60)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="sidebar-footer">
+            <div className="sidebar-brand"><span className="brandmark mini"><BotIcon /></span><span>ConsultorIA</span></div>
+          </div>
         </aside>
 
         <main className="shell">
           <div className="intro">
             <div>
-              <div className="eyebrow">CONSULTAS</div>
-              <h1>Consultor de IA</h1>
-              <p>Haz una pregunta y compara las respuestas de tus modelos en un solo lugar.</p>
+              <div className="eyebrow">{currentProject ? 'PROYECTO' : 'CONSULTAS'}</div>
+              <h1>{currentProject ? currentProject.name : 'Consultor de IA'}</h1>
+              <p>{currentProject
+                ? (currentProject.instructions ? 'Este proyecto tiene instrucciones que se aplicarán a tus consultas.' : 'Proyecto sin instrucciones. Puedes agregar instrucciones para guiar a los modelos.')
+                : 'Haz una pregunta y compara las respuestas de tus modelos en un solo lugar.'}</p>
+              {currentProject && currentProject.instructions && <div className="project-instructions-preview"><strong>Instrucciones:</strong> {currentProject.instructions.slice(0, 180)}{currentProject.instructions.length > 180 ? '…' : ''}</div>}
             </div>
-            <button className="secondary" onClick={reset}><PlusIcon /> Nuevo chat</button>
+            <div className="intro-actions">
+              {currentProject && <button className="secondary" onClick={() => openProjectModal(currentProject)}>Editar proyecto</button>}
+              <button className="secondary" onClick={reset}><PlusIcon /> Nuevo chat</button>
+            </div>
           </div>
 
           <div className="layout">
@@ -287,7 +401,7 @@ function App() {
               </div>
               <form onSubmit={e => { e.preventDefault(); ask(); }}>
                 <label htmlFor="question">Tu pregunta</label>
-                <textarea id="question" value={question} maxLength={8000} onChange={e => setQuestion(e.target.value)} placeholder="Escribe aquí lo que quieres preguntar..." rows="6" required />
+                <textarea id="question" value={question} maxLength={8000} onChange={e => setQuestion(e.target.value)} placeholder={currentProject ? `Escribe tu pregunta para el proyecto "${currentProject.name}"...` : 'Escribe aquí lo que quieres preguntar...'} rows="6" required />
 
                 <div className="fieldgroup">
                   <span className="field">Modo de consulta</span>
@@ -335,18 +449,21 @@ function App() {
                 <span className="botbadge"><BotIcon /></span>
                 <div>
                   <h2>Respuestas</h2>
-                  <p>Resultados por modelo{busy ? ' · consultando…' : ''}</p>
+                  <p>Resultados por modelo{busy ? ' · consultando…' : ''}{currentProject ? ` · ${currentProject.name}` : ''}</p>
                 </div>
               </div>
 
               {turns.length === 0 ? (
                 <div className="empty">
                   <div className="emptyicon"><ChatIcon /></div>
-                  <strong>Tu conversación empieza aquí</strong>
-                  <p>Escribe una pregunta, elige uno o varios modelos y verás las respuestas en este panel.</p>
+                  <strong>{currentProject ? `Proyecto: ${currentProject.name}` : 'Tu conversación empieza aquí'}</strong>
+                  <p>{currentProject
+                    ? 'Las preguntas que hagas en este proyecto usarán sus instrucciones como contexto.'
+                    : 'Escribe una pregunta, elige uno o varios modelos y verás las respuestas en este panel.'}</p>
                   <div className="empty-tips">
                     <span>Modo individual</span>
                     <span>Modo paralelo</span>
+                    <span>Proyectos</span>
                     <span>Caché inteligente</span>
                   </div>
                 </div>
@@ -378,7 +495,7 @@ function App() {
                               <div className={`badge badge-${c.status} badge-source-${c.source || 'none'}`}>{statusLabel}</div>
                               {c.status === 'loading' ? (
                                 <div className="loading-state">
-                                  <div className="spinner" style={{ borderTopColor: mmeta.color, borderColor: mmeta.color + '22', borderTop: `3px solid ${mmeta.color}` }} />
+                                  <div className="spinner" style={{ borderColor: mmeta.color + '22', borderTopColor: mmeta.color }} />
                                   <span>Generando respuesta…</span>
                                 </div>
                               ) : (
@@ -411,7 +528,7 @@ function App() {
             <button className="auth-close" onClick={() => setAuthOpen(false)} aria-label="Cerrar">×</button>
             <div className="auth-icon"><BotIcon /></div>
             <h2>{authMode === 'register' ? 'Crear cuenta' : 'Iniciar sesión'}</h2>
-            <p>Guarda y vuelve a abrir tus conversaciones cuando quieras.</p>
+            <p>Guarda proyectos y vuelve a abrir tus conversaciones cuando quieras.</p>
             <form onSubmit={submitAuth}>
               <label>Correo electrónico</label>
               <input type="email" autoComplete="email" required value={authEmail} onChange={e => setAuthEmail(e.target.value)} placeholder="tu@correo.com" />
@@ -427,9 +544,28 @@ function App() {
           </section>
         </div>
       )}
+
+      {projectModal && (
+        <div className="auth-backdrop" onClick={e => e.target === e.currentTarget && setProjectModal(false)}>
+          <section className="auth-dialog" role="dialog" aria-modal="true" aria-label={editingProjectId ? 'Editar proyecto' : 'Nuevo proyecto'}>
+            <button className="auth-close" onClick={() => setProjectModal(false)} aria-label="Cerrar">×</button>
+            <div className="auth-icon"><FolderIcon /></div>
+            <h2>{editingProjectId ? 'Editar proyecto' : 'Nuevo proyecto'}</h2>
+            <p>Los proyectos agrupan chats y aplican instrucciones a tus consultas (como en ChatGPT).</p>
+            <form onSubmit={saveProject}>
+              <label>Nombre del proyecto</label>
+              <input type="text" required maxLength={80} value={projectName} onChange={e => setProjectName(e.target.value)} placeholder="Ej. Trabajo, Estudios, ConsultorIA..." />
+              <label>Instrucciones del proyecto (opcional)</label>
+              <textarea value={projectInstructions} maxLength={4000} onChange={e => setProjectInstructions(e.target.value)} placeholder="Ej. Respóndeme en español, de forma breve y práctica..." rows="5" />
+              <small>Estas instrucciones se enviarán como contexto en las consultas hechas dentro del proyecto.</small>
+              {projectError && <div className="alert">{projectError}</div>}
+              <button className="primary" type="submit">{editingProjectId ? 'Guardar cambios' : 'Crear proyecto'}</button>
+            </form>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
 
 createRoot(document.getElementById('root')).render(<App />);
-

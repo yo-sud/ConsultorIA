@@ -33,6 +33,10 @@ async function initDb() {
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), email TEXT UNIQUE NOT NULL,
     password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
   );
+  CREATE TABLE IF NOT EXISTS projects (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL, instructions TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  );
   CREATE TABLE IF NOT EXISTS chats (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL DEFAULT 'Nuevo chat', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -41,6 +45,7 @@ async function initDb() {
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), chat_id UUID NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
     role TEXT NOT NULL, model_id TEXT, content TEXT NOT NULL, source TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
   );`);
+  await pool.query(`ALTER TABLE chats ADD COLUMN IF NOT EXISTS project_id UUID REFERENCES projects(id) ON DELETE SET NULL;`);
 }
 
 const authSecret = process.env.AUTH_SECRET;
@@ -110,17 +115,51 @@ app.get('/api/auth/me', async (req, res) => {
   const result = await pool.query('SELECT id,email FROM users WHERE id=$1', [id]);
   res.json({ user: result.rows[0] || null });
 });
+app.get('/api/projects', requireUser, async (req, res) => {
+  const result = await pool.query('SELECT id,name,instructions,created_at,updated_at FROM projects WHERE user_id=$1 ORDER BY updated_at DESC', [req.userId]);
+  res.json({ projects: result.rows });
+});
+app.post('/api/projects', requireUser, async (req, res) => {
+  const name = String(req.body?.name || '').trim().slice(0, 80);
+  const instructions = String(req.body?.instructions || '').trim().slice(0, 4000);
+  if (!name) return res.status(400).json({ error: 'Escribe un nombre para el proyecto.' });
+  const result = await pool.query('INSERT INTO projects(user_id,name,instructions) VALUES($1,$2,$3) RETURNING id,name,instructions,created_at,updated_at', [req.userId, name, instructions]);
+  res.status(201).json({ project: result.rows[0] });
+});
+app.patch('/api/projects/:id', requireUser, async (req, res) => {
+  const name = req.body?.name !== undefined ? String(req.body.name).trim().slice(0, 80) : undefined;
+  const instructions = req.body?.instructions !== undefined ? String(req.body.instructions).trim().slice(0, 4000) : undefined;
+  if (name !== undefined && !name) return res.status(400).json({ error: 'El nombre no puede estar vacío.' });
+  const current = await pool.query('SELECT id,name,instructions FROM projects WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
+  if (!current.rowCount) return res.status(404).json({ error: 'Proyecto no encontrado.' });
+  const nextName = name ?? current.rows[0].name;
+  const nextInstructions = instructions ?? current.rows[0].instructions;
+  const result = await pool.query('UPDATE projects SET name=$1,instructions=$2,updated_at=now() WHERE id=$3 AND user_id=$4 RETURNING id,name,instructions,created_at,updated_at', [nextName, nextInstructions, req.params.id, req.userId]);
+  res.json({ project: result.rows[0] });
+});
+app.delete('/api/projects/:id', requireUser, async (req, res) => {
+  await pool.query('DELETE FROM projects WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
+  res.json({ ok: true });
+});
 app.get('/api/chats', requireUser, async (req, res) => {
-  const result = await pool.query('SELECT id,title,created_at,updated_at FROM chats WHERE user_id=$1 ORDER BY updated_at DESC', [req.userId]);
+  const projectId = typeof req.query.projectId === 'string' ? req.query.projectId : null;
+  const result = projectId
+    ? await pool.query('SELECT id,title,project_id,created_at,updated_at FROM chats WHERE user_id=$1 AND project_id=$2 ORDER BY updated_at DESC', [req.userId, projectId])
+    : await pool.query('SELECT id,title,project_id,created_at,updated_at FROM chats WHERE user_id=$1 ORDER BY updated_at DESC', [req.userId]);
   res.json({ chats: result.rows });
 });
 app.post('/api/chats', requireUser, async (req, res) => {
   const title = String(req.body?.title || 'Nuevo chat').slice(0, 120);
-  const result = await pool.query('INSERT INTO chats(user_id,title) VALUES($1,$2) RETURNING id,title', [req.userId, title]);
+  const projectId = typeof req.body?.projectId === 'string' ? req.body.projectId : null;
+  if (projectId) {
+    const p = await pool.query('SELECT id FROM projects WHERE id=$1 AND user_id=$2', [projectId, req.userId]);
+    if (!p.rowCount) return res.status(400).json({ error: 'Proyecto no válido.' });
+  }
+  const result = await pool.query('INSERT INTO chats(user_id,title,project_id) VALUES($1,$2,$3) RETURNING id,title,project_id', [req.userId, title, projectId]);
   res.status(201).json({ chat: result.rows[0] });
 });
 app.get('/api/chats/:id', requireUser, async (req, res) => {
-  const chat = await pool.query('SELECT id,title FROM chats WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
+  const chat = await pool.query('SELECT id,title,project_id FROM chats WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
   if (!chat.rowCount) return res.status(404).json({ error: 'Chat no encontrado.' });
   const messages = await pool.query('SELECT role,model_id,content,source,created_at FROM messages WHERE chat_id=$1 ORDER BY created_at', [req.params.id]);
   res.json({ chat: chat.rows[0], messages: messages.rows });
@@ -239,12 +278,12 @@ async function callModel(model, question, extra='') {
     clearTimeout(timer);
   }
 }
-async function resolveModel(model, question, mode, forceNew) {
-  const cached = await cacheGet(question, model.id, mode);
+async function resolveModel(model, question, mode, forceNew, cacheQuestion=question) {
+  const cached = await cacheGet(cacheQuestion, model.id, mode);
   if (cached && !forceNew) return { modelId:model.id,status:'ok',source:'cache_hit',text:cached.answer_text,cachedAt:cached.created_at };
   try {
     const text=await callModel(model,question);
-    await cachePut(question,model.id,mode,text,'fresh');
+    await cachePut(cacheQuestion,model.id,mode,text,'fresh');
     return {modelId:model.id,status:'ok',source:'fresh',text,cachedAt:null};
   } catch (err) {
         const rawModelName = model.provider === 'groq'
@@ -265,7 +304,7 @@ async function resolveModel(model, question, mode, forceNew) {
     if (alternate) {
       try {
         const text=await callModel(alternate,question,cached.answer_text);
-        await cachePut(question,model.id,mode,text,'cache_generated_fallback');
+        await cachePut(cacheQuestion,model.id,mode,text,'cache_generated_fallback');
         return {modelId:model.id,status:'ok',source:'cache_generated_fallback',text,cachedAt:cached.created_at,notice:'Respuesta de respaldo generada con otro modelo.'};
       } catch {}
     }
@@ -275,26 +314,36 @@ async function resolveModel(model, question, mode, forceNew) {
 app.get('/health', (_req,res)=>res.json({ok:true}));
 app.get('/api/models', (_req,res)=>res.json({models:models.map(m=>({...m,enabled:true}))}));
 app.post(['/api/ask','/api/ask/stream'], async (req,res)=>{
-  const {visitorId,question,mode,modelIds,forceNew=false,cacheMode}=req.body || {};
+  const {visitorId,question,mode,modelIds,forceNew=false,cacheMode,projectId}=req.body || {};
   if (typeof visitorId!=='string' || visitorId.length<8 || typeof question!=='string' || !question.trim() || question.length>8000 || !['single','parallel'].includes(mode) || !Array.isArray(modelIds) || modelIds.length<1 || (mode==='single' && modelIds.length!==1) || (mode==='parallel' && modelIds.length<2)) return res.status(400).json({error:'Revisa la pregunta, el modo y los modelos seleccionados.'});
+  let projectInstructions = '';
+  if (typeof projectId === 'string' && projectId) {
+    const uid = currentUserId(req);
+    if (uid) {
+      const pr = await pool.query('SELECT instructions FROM projects WHERE id=$1 AND user_id=$2', [projectId, uid]);
+      projectInstructions = String(pr.rows[0]?.instructions || '').trim().slice(0, 4000);
+    }
+  }
   if (new Set(modelIds).size!==modelIds.length || modelIds.some(id=>!models.some(m=>m.id===id))) return res.status(400).json({error:'Uno o más modelos no están habilitados.'});
   try {
     const limit=await checkLimit(visitorId);
     if (!limit.ok) return res.status(429).json({error:'Límite de consultas alcanzado para este visitante. Intenta más tarde.'});
     const effectiveMode=forceNew && ['single','parallel'].includes(cacheMode) ? cacheMode : mode;
+    const finalQuestion = projectInstructions ? `Instrucciones del proyecto (síguelas al responder):\n${projectInstructions}\n\nPregunta del usuario:\n${question}` : question;
+    const cacheQuestion = projectInstructions ? `[proyecto]${projectInstructions}\n[pregunta]${question}` : question;
     if (req.path.endsWith('/stream')) {
       res.setHeader('Content-Type','application/x-ndjson; charset=utf-8');
       res.setHeader('Cache-Control','no-store');
       res.flushHeaders();
       await Promise.all(modelIds.map(async id=>{
         let result;
-        try { result=await resolveModel(models.find(m=>m.id===id),question,effectiveMode,Boolean(forceNew)); }
+        try { result=await resolveModel(models.find(m=>m.id===id),finalQuestion,effectiveMode,Boolean(forceNew),cacheQuestion); }
         catch (err) { console.error('[AI_REQUEST_ERROR]', JSON.stringify({model:id,message:err.message})); result={modelId:id,status:'error',text:'No se pudo completar esta consulta.'}; }
         if (!res.destroyed) res.write(JSON.stringify(result)+'\n');
       }));
       return res.end();
     }
-    const results=await Promise.all(modelIds.map(id=>resolveModel(models.find(m=>m.id===id),question,effectiveMode,Boolean(forceNew))));
+    const results=await Promise.all(modelIds.map(id=>resolveModel(models.find(m=>m.id===id),finalQuestion,effectiveMode,Boolean(forceNew),cacheQuestion)));
     res.json({requestId:randomUUID(),results});
   } catch (err) { console.error(err); if(res.headersSent) return res.end(); res.status(500).json({error:'No se pudo completar la consulta. Intenta más tarde.'}); }
 });
