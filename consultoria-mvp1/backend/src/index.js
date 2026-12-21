@@ -213,7 +213,7 @@ async function callModel(model, question, extra='') {
     }
 
     if (model.provider === 'gemini') {
-      const modelName = process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite';
+      const modelName = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`;
       const response = await fetch(url, {
         method: 'POST',
@@ -254,7 +254,7 @@ async function resolveModel(model, question, mode, forceNew) {
         : model.provider === 'openrouter_chatgpt'
           ? (process.env.OPENROUTER_CHATGPT_MODEL || 'openai/gpt-oss-20b:free')
           : model.provider === 'gemini'
-            ? (process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite')
+            ? (process.env.GEMINI_MODEL || 'gemini-2.5-flash')
             : (process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free');
     const modelName = /^sk-or-v1-|^sk-|^AIza|^gsk_/.test(rawModelName)
       ? (model.provider === 'openrouter_chatgpt' ? 'openai/gpt-oss-20b:free' : 'meta-llama/llama-3.3-70b-instruct:free')
