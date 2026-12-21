@@ -10,10 +10,10 @@ const labels = {
   cache_generated_fallback: 'Generada desde caché'
 };
 const meta = {
-  groq: { color: '#ea580c', bg: '#fff4ee', letter: 'G' },
-  openrouter: { color: '#6366f1', bg: '#f0f1ff', letter: 'OR' },
-  gemini: { color: '#1a73e8', bg: '#ecf4ff', letter: 'Ge' },
-  chatgpt: { color: '#10a37f', bg: '#ecf9f5', letter: 'GP' }
+  groq: { color: '#ea580c', bg: '#fff4ee' },
+  openrouter: { color: '#6366f1', bg: '#f0f1ff' },
+  gemini: { color: '#1a73e8', bg: '#ecf4ff' },
+  chatgpt: { color: '#10a37f', bg: '#ecf9f5' }
 };
 
 function visitorId() {
@@ -40,9 +40,48 @@ function FolderIcon() {
 function StopIcon() {
   return <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>;
 }
+function GroqIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M13.2 2 4.5 13.2h6.1L9.4 22l10.1-12.8h-6.4L13.2 2z"/>
+    </svg>
+  );
+}
+function OpenRouterIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="6" cy="6" r="2.2" fill="currentColor" stroke="none"/>
+      <circle cx="18" cy="12" r="2.2" fill="currentColor" stroke="none"/>
+      <circle cx="6" cy="18" r="2.2" fill="currentColor" stroke="none"/>
+      <path d="M8.1 6.8 15.7 10.8M8.1 17.2l7.6-4"/>
+    </svg>
+  );
+}
+function GeminiIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 2.5 14.1 8l5.4 2.1-5.4 2.1L12 17.5l-2.1-5.3L4.5 10.1 9.9 8 12 2.5z"/>
+      <path d="M18.2 14.2l1 2.6 2.6 1-2.6 1-1 2.6-1-2.6-2.6-1 2.6-1 1-2.6z" opacity=".85"/>
+    </svg>
+  );
+}
+function OpenAIIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M22.28 9.82a5.98 5.98 0 0 0-.52-4.91 6.05 6.05 0 0 0-6.51-2.9A6 6 0 0 0 10.72 0a6.05 6.05 0 0 0-5.77 4.19 5.98 5.98 0 0 0-4 2.9 6.05 6.05 0 0 0 .74 7.1 5.98 5.98 0 0 0 .52 4.91 6.05 6.05 0 0 0 6.51 2.9A5.98 5.98 0 0 0 13.28 24a6.05 6.05 0 0 0 5.77-4.19 5.98 5.98 0 0 0 4-2.9 6.05 6.05 0 0 0-.77-7.09zM13.28 22.43a4.49 4.49 0 0 1-2.88-1.04l.14-.08 4.79-2.77a.78.78 0 0 0 .39-.68v-6.75l2.02 1.17.03.03v5.6a4.53 4.53 0 0 1-4.49 4.52zM3.63 18.29a4.49 4.49 0 0 1-.54-3.01l.14.09 4.79 2.77a.78.78 0 0 0 .79 0l5.84-3.37v2.34l-.02.04-4.85 2.8a4.53 4.53 0 0 1-6.15-1.66zM2.37 7.86a4.49 4.49 0 0 1 2.34-1.97v5.7a.78.78 0 0 0 .39.68l5.84 3.37-2.02 1.17-.04 0-4.85-2.8a4.53 4.53 0 0 1-1.66-6.15zm16.66 3.87-5.84-3.37 2.02-1.17.04 0 4.85 2.8a4.52 4.52 0 0 1-.7 8.16v-5.74a.78.78 0 0 0-.37-.68zM20.99 7.73l-.14-.09-4.79-2.77a.78.78 0 0 0-.79 0l-5.84 3.37V5.9l.02-.04 4.85-2.8a4.52 4.52 0 0 1 6.69 4.67zM8.34 13.1 6.32 11.93l-.03-.03V6.3a4.52 4.52 0 0 1 7.4-3.47l-.14.08-4.79 2.77a.78.78 0 0 0-.39.68l-.03 6.74zm1.1-2.37 2.6-1.5 2.6 1.5v3l-2.6 1.5-2.6-1.5v-3z"/>
+    </svg>
+  );
+}
+function ModelIcon({ id }) {
+  if (id === 'groq') return <GroqIcon />;
+  if (id === 'openrouter') return <OpenRouterIcon />;
+  if (id === 'gemini') return <GeminiIcon />;
+  if (id === 'chatgpt') return <OpenAIIcon />;
+  return <BotIcon />;
+}
 function ModelMark({ id, name }) {
-  const m = meta[id] || { color: '#6d5efc', bg: '#f1efff', letter: (name || '?').slice(0, 2).toUpperCase() };
-  return <span className="logo" style={{ color: m.color, background: m.bg, borderColor: m.color + '33' }}>{m.letter}</span>;
+  const m = meta[id] || { color: '#6d5efc', bg: '#f1efff' };
+  return <span className="logo" style={{ color: m.color, background: m.bg, borderColor: m.color + '33' }} title={name || id}><ModelIcon id={id} /></span>;
 }
 
 function App() {
