@@ -28,6 +28,11 @@ Variables de IA (opcional según proveedor, el modelo aparece solo si su key exi
 
 > Para evitar cobros: usa Gemini en capa gratuita y no configures `OPENAI_API_KEY` oficial.
 
+Ajustes opcionales de consumo/respuesta:
+- `MAX_RESPONSE_TOKENS` (por defecto `700`): límite de texto visible por respuesta.
+- `REASONING_RESERVE` (por defecto `700`, solo OpenRouter): tokens extra reservados para modelos que piensan antes de responder. Evita que se queden sin texto. Pon `0` para desactivar el margen.
+- `REQUEST_TIMEOUT_MS` (por defecto `45000`): tiempo de espera por consulta.
+
 7. Añade `AUTH_SECRET` en Environment con un valor aleatorio largo. Este valor firma las sesiones de inicio de sesión.
 8. Guarda y vuelve a desplegar desde el código actualizado.
 9. Abre la URL principal de Render. La interfaz debe aparecer allí. Comprueba también `/health` y `/api/models`.

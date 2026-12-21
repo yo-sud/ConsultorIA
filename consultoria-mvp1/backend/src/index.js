@@ -204,6 +204,7 @@ async function callModel(model, question, extra='') {
   const reference = extra ? `Usa esta respuesta previa solo como referencia y redacta una respuesta útil, corregida y autónoma.\n\nReferencia:\n${extra}\n\n` : '';
   const prompt = reference + question;
   const maxTokens = Math.min(Math.max(Number(process.env.MAX_RESPONSE_TOKENS || 700), 120), 4000);
+  const reasoningReserve = Math.min(Math.max(Number(process.env.REASONING_RESERVE || 700), 0), 3000);
   const brevity = 'Responde en español de forma clara y breve. Ve al punto y evita texto innecesario; solo da más detalle si el usuario lo pide.';
   try {
     if (model.provider === 'groq' || model.provider === 'openrouter' || model.provider === 'openrouter_chatgpt' || model.provider === 'openai') {
@@ -242,8 +243,8 @@ async function callModel(model, question, extra='') {
             { role: 'user', content: question }
           ],
           temperature: 0.5,
-          max_tokens: maxTokens,
-          ...((groq || openai) ? {} : { reasoning: { effort: 'low', exclude: true } })
+          max_tokens: (groq || openai) ? maxTokens : maxTokens + reasoningReserve,
+          ...((groq || openai) ? {} : { reasoning: { effort: 'minimal', exclude: true } })
         })
       });
       if (!response.ok) {
